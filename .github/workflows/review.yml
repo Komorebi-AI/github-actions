@@ -13,3 +13,5 @@ jobs:
     uses: $/.github/workflows/code-review.yml
     secrets:
       openai-api-key: ${{ secrets.OPENAI_API_KEY }}
+      app-id: ${{ secrets.REVIEW_APP_ID }}
+      app-private-key: ${{ secrets.REVIEW_APP_PRIVATE_KEY }}
