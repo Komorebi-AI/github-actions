@@ -10,7 +10,7 @@ on:
       model:
         required: false
         type: string
-        default: gpt-5.4
+        default: gpt-6.1-terra
       effort:
         required: false
         type: string
