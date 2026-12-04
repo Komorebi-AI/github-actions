@@ -30,7 +30,7 @@ Reviews pull requests with [Codex](https://github.com/openai/codex-action) and O
 
 It runs on non-draft PRs not opened by bots, and on `/code-review` comments from organization members. Findings on lines of the diff are posted as inline comments of one review, the rest in the review body, together with a summary and a `simple`/`complex` classification. The first run on a PR always posts a review, with the summary even when there are no findings. Later runs skip findings already posted in an earlier review and post nothing when there are no new findings. Reviews are posted as `COMMENT`, so they never approve or block a PR.
 
-Inputs: `model` (default `gpt-5.4`), `effort` (default `medium`), `language` of the review (default `English`), `runs-on`.
+Inputs: `model` (default `gpt-5.4`), `effort` (default `medium`), `language` of the review (default `Spanish`), `runs-on`.
 
 Secrets: callers pass `secrets: inherit`, and the workflow uses the organization secrets `OPENAI_API_KEY` and, to post the review as the Doraemon code review GitHub App instead of `github-actions[bot]`, `REVIEW_APP_ID` and `REVIEW_APP_PRIVATE_KEY`. A repository can override them by passing `openai-api-key`, `app-id` and `app-private-key` explicitly. The App needs `pull-requests: write`.
 
@@ -173,8 +173,6 @@ permissions:
 jobs:
   code-review:
     uses: Komorebi-AI/github-actions/.github/workflows/code-review.yml@main
-    with:
-      language: Spanish
     secrets: inherit # zizmor: ignore[secrets-inherit] the shared workflow uses OPENAI_API_KEY and REVIEW_APP_*
 ```
 

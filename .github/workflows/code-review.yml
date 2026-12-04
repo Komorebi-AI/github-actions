@@ -18,7 +18,7 @@ on:
       language:
         required: false
         type: string
-        default: English
+        default: Spanish
     # With `secrets: inherit` the org secrets OPENAI_API_KEY, REVIEW_APP_ID and
     # REVIEW_APP_PRIVATE_KEY are used; these override them when passed.
     secrets:
