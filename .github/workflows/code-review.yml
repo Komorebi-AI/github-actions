@@ -179,7 +179,8 @@ jobs:
         with:
           github-token: ${{ steps.app-token.outputs.token || github.token }}
           script: |
-            const pr = context.payload.pull_request;
+            // The current head, not the event's: a later push may already have its own approval.
+            const { data: pr } = await github.rest.pulls.get({ ...context.repo, pull_number: context.payload.pull_request.number });
             const reviews = await github.paginate(github.rest.pulls.listReviews, { ...context.repo, pull_number: pr.number, per_page: 100 });
             for (const r of reviews) {
               if (r.user?.type !== "Bot" || r.state !== "APPROVED" || r.commit_id === pr.head.sha) continue;
