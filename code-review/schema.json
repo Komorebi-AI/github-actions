@@ -1,7 +1,12 @@
 {
   "type": "object",
   "additionalProperties": false,
-  "required": ["summary", "findings", "complexity", "complexity_reason"],
+  "required": [
+    "summary",
+    "findings",
+    "complexity",
+    "complexity_reason"
+  ],
   "properties": {
     "summary": {
       "type": "string",
@@ -12,16 +17,51 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["severity", "category", "path", "line", "title", "body"],
+        "required": [
+          "severity",
+          "category",
+          "confidence",
+          "path",
+          "line",
+          "title",
+          "body"
+        ],
         "properties": {
-          "severity": { "type": "string", "enum": ["high", "medium", "low"] },
+          "severity": {
+            "type": "string",
+            "enum": [
+              "high",
+              "medium",
+              "low"
+            ]
+          },
           "category": {
             "type": "string",
-            "enum": ["bug", "reuse", "leftover", "impact", "design", "convention"]
+            "enum": [
+              "intent",
+              "bug",
+              "reuse",
+              "leftover",
+              "impact",
+              "docs",
+              "design",
+              "convention"
+            ]
           },
-          "path": { "type": "string" },
-          "line": { "type": "integer" },
-          "title": { "type": "string", "description": "One line." },
+          "confidence": {
+            "type": "number",
+            "description": "0-1: how sure you are that this is a real problem the author should fix."
+          },
+          "path": {
+            "type": "string"
+          },
+          "line": {
+            "type": "integer"
+          },
+          "title": {
+            "type": "string",
+            "description": "One line."
+          },
           "body": {
             "type": "string",
             "description": "2-4 sentences: the problem, what triggers it, and the fix."
@@ -29,7 +69,15 @@
         }
       }
     },
-    "complexity": { "type": "string", "enum": ["simple", "complex"] },
-    "complexity_reason": { "type": "string" }
+    "complexity": {
+      "type": "string",
+      "enum": [
+        "simple",
+        "complex"
+      ]
+    },
+    "complexity_reason": {
+      "type": "string"
+    }
   }
 }

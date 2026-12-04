@@ -66,8 +66,13 @@ module.exports = async ({ github, context, core }) => {
   const comments = await github.paginate(github.rest.pulls.listReviewComments, { owner, repo, pull_number: prNumber, per_page: 100 });
   comments.forEach((c) => collect(c.body));
 
-  const fresh = result.findings.filter((f) => !posted.has(fingerprint(f)));
-  const repeated = result.findings.length - fresh.length;
+  const minConfidence = Number(process.env.MIN_CONFIDENCE || 0);
+  const confident = result.findings.filter((f) => f.confidence >= minConfidence);
+  for (const f of result.findings.filter((f) => !confident.includes(f))) {
+    core.info(`Dropped (confidence ${f.confidence} < ${minConfidence}): ${f.path}:${f.line} ${f.title}`);
+  }
+  const fresh = confident.filter((f) => !posted.has(fingerprint(f)));
+  const repeated = confident.length - fresh.length;
   const inline = fresh.filter((f) => diffLines.get(f.path)?.has(f.line));
   const general = fresh.filter((f) => !inline.includes(f));
 

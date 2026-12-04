@@ -19,6 +19,10 @@ on:
         required: false
         type: string
         default: Spanish
+      min-confidence:
+        required: false
+        type: number
+        default: 0.7
     # With `secrets: inherit` the org secrets OPENAI_API_KEY, REVIEW_APP_ID and
     # REVIEW_APP_PRIVATE_KEY are used; these override them when passed.
     secrets:
@@ -85,9 +89,14 @@ jobs:
           PR_NUMBER: ${{ github.event.pull_request.number || github.event.issue.number }}
         run: |
           gh api "repos/$REPO/pulls/$PR_NUMBER" > "$RUNNER_TEMP/pr.json"
+          gh api --paginate --slurp "repos/$REPO/pulls/$PR_NUMBER/comments" > "$RUNNER_TEMP/comments.json"
+          gh api --paginate --slurp "repos/$REPO/pulls/$PR_NUMBER/reviews" > "$RUNNER_TEMP/reviews.json"
           jq -r '"number=\(.number)\nbase_sha=\(.base.sha)\nhead_sha=\(.head.sha)"' "$RUNNER_TEMP/pr.json" >> "$GITHUB_OUTPUT"
+          # PRs from forks get no secrets on pull_request; skip them on /code-review too.
+          jq -r --arg repo "$REPO" '"fork=\(.head.repo.full_name != $repo)"' "$RUNNER_TEMP/pr.json" >> "$GITHUB_OUTPUT"
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.pr.outputs.fork == 'false'
         with:
           ref: ${{ steps.pr.outputs.head_sha }}
           fetch-depth: 0
@@ -96,6 +105,7 @@ jobs:
       # Prompt and schema at the revision of this workflow, kept outside the
       # workspace Codex reviews.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.pr.outputs.fork == 'false'
         with:
           repository: ${{ job.workflow_repository }}
           ref: ${{ job.workflow_sha }}
@@ -103,6 +113,7 @@ jobs:
           sparse-checkout: code-review
           persist-credentials: false
       - name: Build prompt
+        if: steps.pr.outputs.fork == 'false'
         id: prompt
         env:
           REPOSITORY: ${{ github.repository }}
@@ -111,10 +122,28 @@ jobs:
           mv .komorebi-code-review/code-review "$RUNNER_TEMP/code-review"
           rm -rf .komorebi-code-review
           python3 - <<'EOF'
-          import json, os
+          import json, os, re
           tmp = os.environ["RUNNER_TEMP"]
           pr = json.load(open(f"{tmp}/pr.json"))
           prompt = open(f"{tmp}/code-review/prompt.md").read()
+
+          # Findings posted by earlier runs (marked by post-review.js) and the
+          # replies to them.
+          fp = re.compile(r"<!-- code-review-fp:[0-9a-f]+ -->")
+          title = lambda body: (re.search(r"\*\*(.+?)\*\*", body) or [None, body[:120]])[1]
+          comments = [c for page in json.load(open(f"{tmp}/comments.json")) for c in page]
+          previous = []
+          for c in comments:
+              if not fp.search(c["body"]):
+                  continue
+              replies = [f'    - reply by {r["user"]["login"]}: {r["body"].strip()}' for r in comments if r.get("in_reply_to_id") == c["id"]]
+              previous.append("\n".join([f'- {c["path"]}:{c.get("line") or c.get("original_line")}: {title(c["body"])}', *replies]))
+          for r in (r for page in json.load(open(f"{tmp}/reviews.json")) for r in page):
+              if "<!-- komorebi-code-review -->" in (r["body"] or ""):
+                  for chunk in r["body"].split("\n\n"):
+                      if fp.search(chunk) or chunk.startswith(("🔴", "🟠", "🟡")):
+                          previous.append(f"- {title(chunk)}")
+          previous = "\n".join(dict.fromkeys(previous)) or "(none)"
           for key, value in {
               "PR_NUMBER": str(pr["number"]),
               "REPOSITORY": os.environ["REPOSITORY"],
@@ -123,6 +152,7 @@ jobs:
               "LANGUAGE": os.environ["LANGUAGE"],
               "PR_TITLE": pr["title"],
               "PR_BODY": pr["body"] or "(none)",
+              "PREVIOUS_FINDINGS": previous,
           }.items():
               prompt = prompt.replace("{" + key + "}", value)
           open(f"{tmp}/prompt.md", "w").write(prompt)
@@ -135,6 +165,7 @@ jobs:
           } >> "$GITHUB_OUTPUT"
 
       - name: Run Codex
+        if: steps.pr.outputs.fork == 'false'
         id: codex
         uses: openai/codex-action@306c6a196a99dcc6582530c396a19d2672d5e9ec # v1.14
         with:
@@ -187,6 +218,7 @@ jobs:
           PR_NUMBER: ${{ needs.review.outputs.pr-number }}
           HEAD_SHA: ${{ needs.review.outputs.head-sha }}
           MODEL: ${{ inputs.model }}
+          MIN_CONFIDENCE: ${{ inputs.min-confidence }}
         with:
           github-token: ${{ steps.app-token.outputs.token || github.token }}
           script: |
