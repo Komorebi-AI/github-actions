@@ -100,6 +100,7 @@ module.exports = async ({ github, context, core }) => {
   const { owner, repo } = context.repo;
   const prNumber = Number(process.env.PR_NUMBER);
   const headSha = process.env.HEAD_SHA;
+  const baseSha = process.env.BASE_SHA;
   const model = process.env.MODEL;
 
   let result;
@@ -175,6 +176,8 @@ module.exports = async ({ github, context, core }) => {
 
   const body = [
     MARKER,
+    // What this review covered, so the next run can limit itself to later changes.
+    `<!-- code-review-range:${baseSha}...${headSha} -->`,
     `### 🤖 Code review (${model})`,
     result.summary,
     `**Complexity:** ${result.complexity}`,

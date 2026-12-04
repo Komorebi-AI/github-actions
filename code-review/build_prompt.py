@@ -65,6 +65,24 @@ def previous_findings(
     return "\n".join(dict.fromkeys(found)) or "(none)"
 
 
+def incremental() -> str:
+    """After an earlier review, limit new findings to what changed since then.
+
+    LAST_RANGE is "base...head" of the last posted review, set by the workflow only when both
+    commits are in the checkout and head is not the current one.
+    """
+    last = os.environ.get("LAST_RANGE")
+    if not last:
+        return ""
+    base, head = last.split("...")
+    return (
+        f"The previous review was of commit {head}, when the PR's change was "
+        f"`git diff {last}`. Report new findings only on code that is new or changed "
+        "since that review (compare that diff with the current one), except "
+        "high-severity ones.\n\n"
+    )
+
+
 def linked_issues(issues: list[dict]) -> str:
     """Title and body of each issue the PR closes."""
     return (
@@ -99,6 +117,7 @@ def main() -> None:
         "PR_BODY": pr["body"] or "(none)",
         "LINKED_ISSUES": linked_issues(json.loads((tmp / "issues.json").read_text())),
         "PREVIOUS_FINDINGS": previous_findings(comments, reviews, conversation),
+        "INCREMENTAL": incremental(),
     }
     for key in ("PR_TITLE", "PR_BODY", "LINKED_ISSUES", "PREVIOUS_FINDINGS"):
         values[key] = DATA_TAGS.sub("", values[key])

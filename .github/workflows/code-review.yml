@@ -75,6 +75,7 @@ jobs:
       result: ${{ steps.codex.outputs.final-message }}
       pr-number: ${{ steps.pr.outputs.number }}
       head-sha: ${{ steps.pr.outputs.head_sha }}
+      base-sha: ${{ steps.pr.outputs.base_sha }}
     steps:
       # issue_comment events carry no PR refs, so read them from the API for
       # both event types.
@@ -120,9 +121,22 @@ jobs:
         env:
           REPOSITORY: ${{ github.repository }}
           LANGUAGE: ${{ inputs.language }}
+          HEAD_SHA: ${{ steps.pr.outputs.head_sha }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           mv .komorebi-code-review/code-review "$RUNNER_TEMP/code-review"
           rm -rf .komorebi-code-review
+          # Commits of the last posted review, so this one reports only what changed since. They
+          # may be gone from the branch after a force push: fetch them, and skip this if they are gone.
+          last=$(jq -r '[.[][] | select(.user.type == "Bot") | (.body // "")
+            | capture("<!-- code-review-range:(?<r>[0-9a-f]{40}\\.\\.\\.[0-9a-f]{40}) -->").r] | last // ""' "$RUNNER_TEMP/reviews.json")
+          if [ -n "$last" ] && [ "${last#*...}" != "$HEAD_SHA" ]; then
+            auth="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+            git -c "http.https://github.com/.extraheader=$auth" fetch -q --no-tags origin "${last%...*}" "${last#*...}" || true
+            if git cat-file -e "${last%...*}^{commit}" && git cat-file -e "${last#*...}^{commit}"; then
+              export LAST_RANGE=$last
+            fi
+          fi
           python3 "$RUNNER_TEMP/code-review/build_prompt.py"
 
       - name: Run Codex
@@ -219,6 +233,7 @@ jobs:
           RESULT_FILE: ${{ runner.temp }}/result.json
           PR_NUMBER: ${{ needs.review.outputs.pr-number }}
           HEAD_SHA: ${{ needs.review.outputs.head-sha }}
+          BASE_SHA: ${{ needs.review.outputs.base-sha }}
           MODEL: ${{ inputs.model }}
         with:
           github-token: ${{ steps.app-token.outputs.token || github.token }}
