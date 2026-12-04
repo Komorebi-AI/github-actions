@@ -19,9 +19,11 @@ on:
         required: false
         type: string
         default: English
+    # With `secrets: inherit` the org secrets OPENAI_API_KEY, REVIEW_APP_ID and
+    # REVIEW_APP_PRIVATE_KEY are used; these override them when passed.
     secrets:
       openai-api-key:
-        required: true
+        required: false
       app-id:
         required: false
       app-private-key:
@@ -135,7 +137,7 @@ jobs:
         id: codex
         uses: openai/codex-action@306c6a196a99dcc6582530c396a19d2672d5e9ec # v1.14
         with:
-          openai-api-key: ${{ secrets.openai-api-key }}
+          openai-api-key: ${{ secrets.openai-api-key || secrets.OPENAI_API_KEY }}
           prompt: ${{ steps.prompt.outputs.text }}
           output-schema-file: ${{ runner.temp }}/code-review/schema.json
           model: ${{ inputs.model }}
@@ -151,7 +153,7 @@ jobs:
       contents: read
       pull-requests: write
     env:
-      HAS_APP: ${{ secrets.app-id != '' }}
+      HAS_APP: ${{ secrets.app-id != '' || secrets.REVIEW_APP_ID != '' }}
     steps:
       # Post as the review bot App when its credentials are passed, otherwise
       # as github-actions[bot].
@@ -160,8 +162,8 @@ jobs:
         if: env.HAS_APP == 'true'
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
-          app-id: ${{ secrets.app-id }}
-          private-key: ${{ secrets.app-private-key }}
+          app-id: ${{ secrets.app-id || secrets.REVIEW_APP_ID }}
+          private-key: ${{ secrets.app-private-key || secrets.REVIEW_APP_PRIVATE_KEY }}
           permission-pull-requests: write
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

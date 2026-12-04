@@ -32,7 +32,7 @@ It runs on non-draft PRs not opened by bots, and on `/code-review` comments from
 
 Inputs: `model` (default `gpt-5.4`), `effort` (default `medium`), `language` of the review (default `English`), `runs-on`.
 
-Secrets: `openai-api-key` (required). `app-id` and `app-private-key` are optional: when set, the review is posted as that GitHub App instead of `github-actions[bot]`. The App needs `pull-requests: write`.
+Secrets: callers pass `secrets: inherit`, and the workflow uses the organization secrets `OPENAI_API_KEY` and, to post the review as the Doraemon code review GitHub App instead of `github-actions[bot]`, `REVIEW_APP_ID` and `REVIEW_APP_PRIVATE_KEY`. A repository can override them by passing `openai-api-key`, `app-id` and `app-private-key` explicitly. The App needs `pull-requests: write`.
 
 The OpenAI key is only available to the Codex job, which has read-only repository permissions; the review is posted by a separate job.
 
@@ -175,10 +175,7 @@ jobs:
     uses: Komorebi-AI/github-actions/.github/workflows/code-review.yml@main
     with:
       language: Spanish
-    secrets:
-      openai-api-key: ${{ secrets.OPENAI_API_KEY }}
-      app-id: ${{ secrets.REVIEW_APP_ID }}
-      app-private-key: ${{ secrets.REVIEW_APP_PRIVATE_KEY }}
+    secrets: inherit # zizmor: ignore[secrets-inherit] the shared workflow uses OPENAI_API_KEY and REVIEW_APP_*
 ```
 
 See other usage examples in the [Komorebi-AI/python-template](https://github.com/Komorebi-AI/python-template) repository:
