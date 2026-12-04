@@ -22,9 +22,11 @@
           "category",
           "confidence",
           "path",
+          "start_line",
           "line",
           "title",
-          "body"
+          "body",
+          "suggestion"
         ],
         "properties": {
           "severity": {
@@ -55,8 +57,13 @@
           "path": {
             "type": "string"
           },
+          "start_line": {
+            "type": "integer",
+            "description": "First line of the problem; equal to `line` for a single line."
+          },
           "line": {
-            "type": "integer"
+            "type": "integer",
+            "description": "Last line of the problem."
           },
           "title": {
             "type": "string",
@@ -65,6 +72,10 @@
           "body": {
             "type": "string",
             "description": "2-4 sentences: the problem, what triggers it, and the fix."
+          },
+          "suggestion": {
+            "type": "string",
+            "description": "Exact replacement text for lines start_line..line, or an empty string."
           }
         }
       }
