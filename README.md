@@ -28,7 +28,7 @@ Automatically upgrades vulnerable dependencies (direct and transitive) in `uv.lo
 
 Reviews pull requests with [Codex](https://github.com/openai/codex-action) and OpenAI models. Codex reads the PR diff, the PR description and the rest of the repository (read-only, no network) and reports bugs, duplicated code that should reuse existing helpers, leftovers of removed or renamed code, effects on callers and scripts, design problems and convention breaks, following the repository's `AGENTS.md`/`CLAUDE.md`. The review prompt is `code-review/prompt.md` and the output format `code-review/schema.json`.
 
-It runs on non-draft PRs not opened by bots, and on `/code-review` comments from organization members. Findings on lines of the diff are posted as inline comments of one review, the rest in the review body, together with a summary and a `simple`/`complex` classification. Findings already posted in an earlier review of the PR are not repeated, and no review is posted when a run has no new findings. Reviews are posted as `COMMENT`, so they never approve or block a PR.
+It runs on non-draft PRs not opened by bots, and on `/code-review` comments from organization members. Findings on lines of the diff are posted as inline comments of one review, the rest in the review body, together with a summary and a `simple`/`complex` classification. The first run on a PR always posts a review, with the summary even when there are no findings. Later runs skip findings already posted in an earlier review and post nothing when there are no new findings. Reviews are posted as `COMMENT`, so they never approve or block a PR.
 
 Inputs: `model` (default `gpt-5.4`), `effort` (default `medium`), `language` of the review (default `English`), `runs-on`.
 
