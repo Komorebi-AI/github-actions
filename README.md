@@ -24,6 +24,16 @@ Automatically upgrades vulnerable dependencies (direct and transitive) in `uv.lo
 - [Dependabot alerts](https://docs.github.com/en/code-security/dependabot/dependabot-alerts/about-dependabot-alerts) must be enabled on the calling repository
 - A GitHub PAT (classic) with `repo` scope is required (the default `GITHUB_TOKEN` cannot read Dependabot alerts)
 
+### code-review
+
+Reviews pull requests with [open-code-review](https://github.com/alibaba/open-code-review) using OpenAI models, posting inline review comments and a summary comment on the PR. It runs on non-draft PRs (opened, synchronize, reopened) and on `/open-code-review` comments from organization members (`/open-code-review full` re-reviews the whole PR). After the first review, each push reviews only the commits since the last reviewed head, and lines that already have a bot comment are not commented again. Reviews are posted as `COMMENT`, so they never approve or block a PR.
+
+Inputs: `model` (default `gpt-5.4`), `effort` (`low`, `medium`, `high`), `language` (default `English`), `max-tokens-budget` (default `400000` tokens per run), `runs-on`.
+
+Secrets: `openai-api-key` (required). `app-id` and `app-private-key` are optional: when set, comments are posted as that GitHub App instead of `github-actions[bot]`. The App needs `pull-requests: write` and `contents: read`.
+
+Per-repo review rules and excluded paths go in `.opencodereview/rule.json` in the calling repository ([review rules](https://github.com/alibaba/open-code-review/blob/main/pages/src/content/docs/en/review-rules.md)). They are read from the base branch, not from the PR.
+
 ## Actions
 
 ### security-updates (composite action)
@@ -141,6 +151,30 @@ jobs:
           private-key: ${{ secrets.SECURITY_APP_PRIVATE_KEY }}
           pr-title: "security: upgrade vulnerable dependencies"
           uv-version: 0.13.4
+```
+
+Code review on pull requests:
+
+```yaml
+name: Code review
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+  issue_comment:
+    types: [created]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  code-review:
+    uses: Komorebi-AI/github-actions/.github/workflows/code-review.yml@main
+    secrets:
+      openai-api-key: ${{ secrets.OPENAI_API_KEY }}
+      app-id: ${{ secrets.REVIEW_APP_ID }}
+      app-private-key: ${{ secrets.REVIEW_APP_PRIVATE_KEY }}
 ```
 
 See other usage examples in the [Komorebi-AI/python-template](https://github.com/Komorebi-AI/python-template) repository:

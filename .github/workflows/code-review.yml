@@ -1,0 +1,116 @@
+name: code-review
+
+on:
+  workflow_call:
+    inputs:
+      runs-on:
+        required: false
+        type: string
+        default: ubuntu-latest
+      model:
+        required: false
+        type: string
+        default: gpt-5.4
+      effort:
+        required: false
+        type: string
+        default: ''
+      language:
+        required: false
+        type: string
+        default: English
+      max-tokens-budget:
+        required: false
+        type: string
+        default: '400000'
+    secrets:
+      openai-api-key:
+        required: true
+      app-id:
+        required: false
+      app-private-key:
+        required: false
+
+jobs:
+  review:
+    runs-on: ${{ inputs.runs-on }}
+    timeout-minutes: 30
+    # Only PR events and "/open-code-review" comments from members share the
+    # per-PR group; any other comment gets a unique group so it can't cancel a
+    # running review.
+    concurrency:
+      group: >-
+        ${{
+          (
+            github.event_name == 'pull_request'
+            || (
+              github.event_name == 'issue_comment'
+              && github.event.issue.pull_request
+              && github.event.comment.user.type != 'Bot'
+              && contains(fromJSON('["MEMBER","OWNER","COLLABORATOR"]'), github.event.comment.author_association)
+              && startsWith(github.event.comment.body, '/open-code-review')
+            )
+          )
+          && format('code-review-{0}-{1}', github.repository, github.event.pull_request.number || github.event.issue.number)
+          || format('noop-{0}', github.run_id)
+        }}
+      cancel-in-progress: true
+    if: >-
+      (github.event_name == 'pull_request' && !github.event.pull_request.draft)
+      || (
+        github.event_name == 'issue_comment'
+        && github.event.issue.pull_request
+        && github.event.comment.user.type != 'Bot'
+        && contains(fromJSON('["MEMBER","OWNER","COLLABORATOR"]'), github.event.comment.author_association)
+        && startsWith(github.event.comment.body, '/open-code-review')
+      )
+    permissions:
+      contents: read
+      pull-requests: write
+    env:
+      HAS_APP: ${{ secrets.app-id != '' }}
+    steps:
+      # Post as the review bot App when its credentials are passed, otherwise
+      # as github-actions[bot].
+      - name: Get App token
+        id: app-token
+        if: env.HAS_APP == 'true'
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ secrets.app-id }}
+          private-key: ${{ secrets.app-private-key }}
+          permission-contents: read
+          permission-pull-requests: write
+
+      # issue_comment events carry no PR refs.
+      - name: Get PR refs
+        id: pr
+        if: github.event_name == 'issue_comment'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.issue.number }}
+        run: |
+          gh api "repos/$REPO/pulls/$PR_NUMBER" \
+            --jq '"base_ref=\(.base.ref)\nhead_sha=\(.head.sha)"' >> "$GITHUB_OUTPUT"
+
+      - uses: alibaba/open-code-review@90457245bcd4a0af3ad32856c8a4f03051c43e5f # v1.14.9
+        with:
+          ocr_version: 1.14.9
+          llm_url: https://api.openai.com/v1
+          llm_auth_token: ${{ secrets.openai-api-key }}
+          llm_model: ${{ inputs.model }}
+          llm_use_anthropic: 'false'
+          llm_protocol: openai-responses
+          effort: ${{ inputs.effort }}
+          language: ${{ inputs.language }}
+          max_tokens_budget: ${{ inputs.max-tokens-budget }}
+          github_token: ${{ steps.app-token.outputs.token || github.token }}
+          # Review only commits pushed since the last review, and don't
+          # repost comments on lines already commented.
+          checkpoint_range: 'true'
+          incremental: 'true'
+          # "/open-code-review full" re-reviews the whole PR.
+          full_review: ${{ github.event_name == 'issue_comment' && startsWith(github.event.comment.body, '/open-code-review full') }}
+          base_ref: ${{ steps.pr.outputs.base_ref }}
+          head_sha: ${{ steps.pr.outputs.head_sha }}
