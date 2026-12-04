@@ -41,11 +41,10 @@ def previous_findings(comments: list[dict], reviews: list[dict]) -> str:
     for review in reviews:
         body = review["body"] or ""
         if REVIEW_MARKER in body:
-            found += [
-                f"- {title(chunk)}"
-                for chunk in body.split("\n\n")
-                if chunk.startswith(FINDING_ICONS)
-            ]
+            for chunk in body.split("\n\n"):
+                if chunk.startswith(FINDING_ICONS):
+                    where = re.search(r" — `([^`]+)`", chunk.split("\n")[0])
+                    found.append(f"- {where[1] + ': ' if where else ''}{title(chunk)}")
     return "\n".join(dict.fromkeys(found)) or "(none)"
 
 
@@ -81,8 +80,8 @@ def main() -> None:
         "LINKED_ISSUES": linked_issues(json.loads((tmp / "issues.json").read_text())),
         "PREVIOUS_FINDINGS": previous_findings(comments, reviews),
     }
-    for key, value in values.items():
-        prompt = prompt.replace("{" + key + "}", value)
+    # One pass, so placeholders inside the PR text are not filled in.
+    prompt = re.sub(r"\{(" + "|".join(values) + r")\}", lambda m: values[m[1]], prompt)
     (tmp / "prompt.md").write_text(prompt)
 
 
