@@ -1,0 +1,90 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "summary",
+    "findings",
+    "complexity",
+    "complexity_reason"
+  ],
+  "properties": {
+    "summary": {
+      "type": "string",
+      "description": "Two or three sentences on what the PR does and the overall assessment."
+    },
+    "findings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "severity",
+          "category",
+          "path",
+          "start_line",
+          "line",
+          "title",
+          "body",
+          "suggestion"
+        ],
+        "properties": {
+          "severity": {
+            "type": "string",
+            "enum": [
+              "high",
+              "medium",
+              "low"
+            ],
+            "description": "high/medium: should be fixed before merging; low: real but optional."
+          },
+          "category": {
+            "type": "string",
+            "enum": [
+              "intent",
+              "bug",
+              "reuse",
+              "leftover",
+              "impact",
+              "docs",
+              "design",
+              "convention"
+            ]
+          },
+          "path": {
+            "type": "string"
+          },
+          "start_line": {
+            "type": "integer",
+            "description": "First line of the problem; equal to `line` for a single line."
+          },
+          "line": {
+            "type": "integer",
+            "description": "Last line of the problem."
+          },
+          "title": {
+            "type": "string",
+            "description": "One line."
+          },
+          "body": {
+            "type": "string",
+            "description": "2-4 sentences: the problem, what triggers it, and the fix."
+          },
+          "suggestion": {
+            "type": "string",
+            "description": "Exact replacement text for lines start_line..line, or an empty string."
+          }
+        }
+      }
+    },
+    "complexity": {
+      "type": "string",
+      "enum": [
+        "simple",
+        "complex"
+      ]
+    },
+    "complexity_reason": {
+      "type": "string"
+    }
+  }
+}

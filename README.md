@@ -24,6 +24,20 @@ Automatically upgrades vulnerable dependencies (direct and transitive) in `uv.lo
 - [Dependabot alerts](https://docs.github.com/en/code-security/dependabot/dependabot-alerts/about-dependabot-alerts) must be enabled on the calling repository
 - A GitHub PAT (classic) with `repo` scope is required (the default `GITHUB_TOKEN` cannot read Dependabot alerts)
 
+### code-review
+
+Reviews pull requests with [Codex](https://github.com/openai/codex-action) and OpenAI models. Codex reads the PR description, commits and diff and the rest of the repository (read-only, no network). It checks the change against the issues the PR closes and any plan or spec file the PR points to, and reports bugs, behaviour that contradicts the PR description, duplicated code that should reuse existing helpers, leftover uses and stale mentions of removed code, stale documentation, effects on callers, scripts and scheduled jobs, design problems, unnecessary complexity, performance problems and convention breaks, following the repository's `AGENTS.md`/`CLAUDE.md`. Findings from earlier reviews of the PR, the replies to them and the comments on the PR conversation are passed to Codex so it does not raise them again. The review prompt is `code-review/prompt.md` (filled in by `code-review/build_prompt.py`) and the output format `code-review/schema.json`.
+
+It runs on non-draft PRs not opened by bots and not coming from forks (which get no secrets), and on `/code-review` comments from organization members on PRs that are not from forks. Each run posts one review with a summary and a `simple`/`complex` classification. High- and medium-severity findings on lines of the diff are inline comments of that review and the rest go in its body; low-severity findings are optional and listed, collapsed, at the end of the body. The first run on a PR always posts a review, with the summary even when there are no findings. Later runs skip findings already posted in an earlier review and post nothing when there are no new findings. A run whose PR got a newer push while it was reviewing posts nothing. When a fix is confined to the lines a finding is about, the inline comment carries a GitHub suggestion that can be committed with one click. A PR classified `simple` is approved when the run has only low-severity findings or none, every earlier inline finding thread is resolved, no earlier review has findings in its body and the PR does not have the `needs-human-review` label; when a later run does not approve, the bot dismisses its own earlier approval; otherwise reviews are posted as `COMMENT` and never block a PR. A PR classified `complex` gets the `needs-human-review` label and, unless a person has already reviewed it or been requested, a review request to whoever reviewed the most recent merged PRs that touched the same files (two people when the top two are close; nobody when no earlier PR touched them).
+
+Inputs: `model` (default `gpt-6.1-terra`), `effort` (default `medium`), `language` of the review (default `Spanish`), `runs-on`.
+
+Secrets: callers pass `secrets: inherit`, and the workflow uses the organization secrets `OPENAI_API_KEY` and, to post the review as the Doraemon code review GitHub App instead of `github-actions[bot]`, `REVIEW_APP_ID` and `REVIEW_APP_PRIVATE_KEY`. A repository can override them by passing `openai-api-key`, `app-id` and `app-private-key` explicitly. The App needs `pull-requests: write`.
+
+The OpenAI key is only available to the Codex job, which has read-only repository permissions; the review is posted by a separate job.
+
+Feeding back earlier findings and the replies to them comes from the [roborev prompt templates](https://github.com/kenn-io/roborev/tree/main/internal/prompt/templates).
+
 ## Actions
 
 ### security-updates (composite action)
@@ -141,6 +155,28 @@ jobs:
           private-key: ${{ secrets.SECURITY_APP_PRIVATE_KEY }}
           pr-title: "security: upgrade vulnerable dependencies"
           uv-version: 0.13.4
+```
+
+Code review on pull requests:
+
+```yaml
+name: Code review
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+  issue_comment:
+    types: [created]
+
+permissions:
+  contents: read
+  issues: read
+  pull-requests: write
+
+jobs:
+  code-review:
+    uses: Komorebi-AI/github-actions/.github/workflows/code-review.yml@main
+    secrets: inherit # zizmor: ignore[secrets-inherit] the shared workflow uses OPENAI_API_KEY and REVIEW_APP_*
 ```
 
 See other usage examples in the [Komorebi-AI/python-template](https://github.com/Komorebi-AI/python-template) repository:

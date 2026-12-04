@@ -1,0 +1,15 @@
+name: PR review
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+
+permissions:
+  contents: read
+  issues: read
+  pull-requests: write
+
+jobs:
+  code-review:
+    uses: $/.github/workflows/code-review.yml
+    secrets: inherit # zizmor: ignore[secrets-inherit] the shared workflow uses OPENAI_API_KEY and REVIEW_APP_*

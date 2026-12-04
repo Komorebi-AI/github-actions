@@ -1,0 +1,193 @@
+name: code-review
+
+on:
+  workflow_call:
+    inputs:
+      runs-on:
+        required: false
+        type: string
+        default: ubuntu-latest
+      model:
+        required: false
+        type: string
+        default: gpt-6.1-terra
+      effort:
+        required: false
+        type: string
+        default: medium
+      language:
+        required: false
+        type: string
+        default: Spanish
+    # With `secrets: inherit` the org secrets OPENAI_API_KEY, REVIEW_APP_ID and
+    # REVIEW_APP_PRIVATE_KEY are used; these override them when passed.
+    secrets:
+      openai-api-key:
+        required: false
+      app-id:
+        required: false
+      app-private-key:
+        required: false
+
+jobs:
+  review:
+    runs-on: ${{ inputs.runs-on }}
+    timeout-minutes: 30
+    # Only PR events and "/code-review" comments from members share the
+    # per-PR group; any other comment gets a unique group so it can't cancel a
+    # running review.
+    concurrency:
+      group: >-
+        ${{
+          (
+            github.event_name == 'pull_request'
+            || (
+              github.event_name == 'issue_comment'
+              && github.event.issue.pull_request
+              && github.event.comment.user.type != 'Bot'
+              && contains(fromJSON('["MEMBER","OWNER","COLLABORATOR"]'), github.event.comment.author_association)
+              && startsWith(github.event.comment.body, '/code-review')
+            )
+          )
+          && format('code-review-{0}-{1}', github.repository, github.event.pull_request.number || github.event.issue.number)
+          || format('noop-{0}', github.run_id)
+        }}
+      cancel-in-progress: true
+    if: >-
+      (
+        github.event_name == 'pull_request'
+        && !github.event.pull_request.draft
+        && github.event.pull_request.user.type != 'Bot'
+        && github.event.pull_request.head.repo.full_name == github.repository
+      )
+      || (
+        github.event_name == 'issue_comment'
+        && github.event.issue.pull_request
+        && github.event.comment.user.type != 'Bot'
+        && contains(fromJSON('["MEMBER","OWNER","COLLABORATOR"]'), github.event.comment.author_association)
+        && startsWith(github.event.comment.body, '/code-review')
+      )
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: read
+    outputs:
+      result: ${{ steps.codex.outputs.final-message }}
+      pr-number: ${{ steps.pr.outputs.number }}
+      head-sha: ${{ steps.pr.outputs.head_sha }}
+    steps:
+      # issue_comment events carry no PR refs, so read them from the API for
+      # both event types.
+      - name: Get PR
+        id: pr
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number || github.event.issue.number }}
+        run: |
+          gh api "repos/$REPO/pulls/$PR_NUMBER" > "$RUNNER_TEMP/pr.json"
+          gh api --paginate --slurp "repos/$REPO/pulls/$PR_NUMBER/comments" > "$RUNNER_TEMP/comments.json"
+          gh api --paginate --slurp "repos/$REPO/pulls/$PR_NUMBER/reviews" > "$RUNNER_TEMP/reviews.json"
+          gh api --paginate --slurp "repos/$REPO/issues/$PR_NUMBER/comments" > "$RUNNER_TEMP/conversation.json"
+          # Issues the PR closes ("Closes #N" or linked in the sidebar), to check the change against.
+          gh api graphql -F owner="${REPO%/*}" -F name="${REPO#*/}" -F pr="$PR_NUMBER" \
+            -f query='query($owner: String!, $name: String!, $pr: Int!) { repository(owner: $owner, name: $name) {
+              pullRequest(number: $pr) { closingIssuesReferences(first: 10) { nodes { number title body } } } } }' \
+            --jq '.data.repository.pullRequest.closingIssuesReferences.nodes' > "$RUNNER_TEMP/issues.json"
+          jq -r '"number=\(.number)\nbase_sha=\(.base.sha)\nhead_sha=\(.head.sha)"' "$RUNNER_TEMP/pr.json" >> "$GITHUB_OUTPUT"
+          # PRs from forks get no secrets on pull_request; skip them on /code-review too.
+          jq -r --arg repo "$REPO" '"fork=\(.head.repo.full_name != $repo)"' "$RUNNER_TEMP/pr.json" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.pr.outputs.fork == 'false'
+        with:
+          ref: ${{ steps.pr.outputs.head_sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      # Prompt and schema at the revision of this workflow, kept outside the
+      # workspace Codex reviews.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.pr.outputs.fork == 'false'
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .komorebi-code-review
+          sparse-checkout: code-review
+          persist-credentials: false
+      - name: Build prompt
+        if: steps.pr.outputs.fork == 'false'
+        id: prompt
+        env:
+          REPOSITORY: ${{ github.repository }}
+          LANGUAGE: ${{ inputs.language }}
+        run: |
+          mv .komorebi-code-review/code-review "$RUNNER_TEMP/code-review"
+          rm -rf .komorebi-code-review
+          python3 "$RUNNER_TEMP/code-review/build_prompt.py"
+          {
+            delimiter="PROMPT_$(openssl rand -hex 16)"
+            echo "text<<$delimiter"
+            cat "$RUNNER_TEMP/prompt.md"
+            echo "$delimiter"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Run Codex
+        if: steps.pr.outputs.fork == 'false'
+        id: codex
+        uses: openai/codex-action@306c6a196a99dcc6582530c396a19d2672d5e9ec # v1.14
+        with:
+          openai-api-key: ${{ secrets.openai-api-key || secrets.OPENAI_API_KEY }}
+          prompt: ${{ steps.prompt.outputs.text }}
+          output-schema-file: ${{ runner.temp }}/code-review/schema.json
+          model: ${{ inputs.model }}
+          effort: ${{ inputs.effort }}
+          permission-profile: ":read-only"
+
+  post:
+    needs: review
+    if: needs.review.outputs.result != ''
+    runs-on: ${{ inputs.runs-on }}
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: write
+    env:
+      HAS_APP: ${{ (secrets.app-id != '' || secrets.REVIEW_APP_ID != '') && (secrets.app-private-key != '' || secrets.REVIEW_APP_PRIVATE_KEY != '') }}
+    steps:
+      # Post as the review bot App when its credentials are passed, otherwise
+      # as github-actions[bot].
+      - name: Get App token
+        id: app-token
+        if: env.HAS_APP == 'true'
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ secrets.app-id || secrets.REVIEW_APP_ID }}
+          private-key: ${{ secrets.app-private-key || secrets.REVIEW_APP_PRIVATE_KEY }}
+          permission-pull-requests: write
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .komorebi-code-review
+          sparse-checkout: code-review
+          persist-credentials: false
+
+      - name: Save Codex output
+        env:
+          RESULT: ${{ needs.review.outputs.result }}
+        run: printf '%s' "$RESULT" > "$RUNNER_TEMP/result.json"
+
+      - name: Post review
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          RESULT_FILE: ${{ runner.temp }}/result.json
+          PR_NUMBER: ${{ needs.review.outputs.pr-number }}
+          HEAD_SHA: ${{ needs.review.outputs.head-sha }}
+          MODEL: ${{ inputs.model }}
+        with:
+          github-token: ${{ steps.app-token.outputs.token || github.token }}
+          script: |
+            const run = require(`${process.env.GITHUB_WORKSPACE}/.komorebi-code-review/code-review/post-review.js`);
+            await run({ github, context, core });
