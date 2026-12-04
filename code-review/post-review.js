@@ -45,6 +45,13 @@ module.exports = async ({ github, context, core }) => {
     return;
   }
 
+  // A newer push may have landed while Codex was reviewing; its own run will post.
+  const { data: pr } = await github.rest.pulls.get({ owner, repo, pull_number: prNumber });
+  if (pr.head.sha !== headSha) {
+    core.info(`PR head moved from ${headSha} to ${pr.head.sha}; not posting a stale review.`);
+    return;
+  }
+
   const files = await github.paginate(github.rest.pulls.listFiles, { owner, repo, pull_number: prNumber, per_page: 100 });
   const diffLines = new Map(files.map((f) => [f.filename, commentableLines(f.patch)]));
 
