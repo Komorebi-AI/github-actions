@@ -121,42 +121,7 @@ jobs:
         run: |
           mv .komorebi-code-review/code-review "$RUNNER_TEMP/code-review"
           rm -rf .komorebi-code-review
-          python3 - <<'EOF'
-          import json, os, re
-          tmp = os.environ["RUNNER_TEMP"]
-          pr = json.load(open(f"{tmp}/pr.json"))
-          prompt = open(f"{tmp}/code-review/prompt.md").read()
-
-          # Findings posted by earlier runs (marked by post-review.js) and the
-          # replies to them.
-          fp = re.compile(r"<!-- code-review-fp:[0-9a-f]+ -->")
-          title = lambda body: (re.search(r"\*\*(.+?)\*\*", body) or [None, body[:120]])[1]
-          comments = [c for page in json.load(open(f"{tmp}/comments.json")) for c in page]
-          previous = []
-          for c in comments:
-              if not fp.search(c["body"]):
-                  continue
-              replies = [f'    - reply by {r["user"]["login"]}: {r["body"].strip()}' for r in comments if r.get("in_reply_to_id") == c["id"]]
-              previous.append("\n".join([f'- {c["path"]}:{c.get("line") or c.get("original_line")}: {title(c["body"])}', *replies]))
-          for r in (r for page in json.load(open(f"{tmp}/reviews.json")) for r in page):
-              if "<!-- komorebi-code-review -->" in (r["body"] or ""):
-                  for chunk in r["body"].split("\n\n"):
-                      if fp.search(chunk) or chunk.startswith(("🔴", "🟠", "🟡")):
-                          previous.append(f"- {title(chunk)}")
-          previous = "\n".join(dict.fromkeys(previous)) or "(none)"
-          for key, value in {
-              "PR_NUMBER": str(pr["number"]),
-              "REPOSITORY": os.environ["REPOSITORY"],
-              "BASE_SHA": pr["base"]["sha"],
-              "HEAD_SHA": pr["head"]["sha"],
-              "LANGUAGE": os.environ["LANGUAGE"],
-              "PR_TITLE": pr["title"],
-              "PR_BODY": pr["body"] or "(none)",
-              "PREVIOUS_FINDINGS": previous,
-          }.items():
-              prompt = prompt.replace("{" + key + "}", value)
-          open(f"{tmp}/prompt.md", "w").write(prompt)
-          EOF
+          python3 "$RUNNER_TEMP/code-review/build_prompt.py"
           {
             delimiter="PROMPT_$(openssl rand -hex 16)"
             echo "text<<$delimiter"

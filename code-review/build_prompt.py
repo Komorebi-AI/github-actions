@@ -1,0 +1,78 @@
+"""Fill code-review/prompt.md for one PR.
+
+Reads pr.json, comments.json and reviews.json (GitHub API responses; the last
+two from `gh api --paginate --slurp`) from RUNNER_TEMP and writes
+RUNNER_TEMP/prompt.md.
+"""
+
+import json
+import os
+import re
+from pathlib import Path
+
+REVIEW_MARKER = "<!-- komorebi-code-review -->"
+FINDING_MARKER = re.compile(r"<!-- code-review-fp:[0-9a-f]+ -->")
+FINDING_ICONS = ("🔴", "🟠", "🟡")
+
+
+def title(body: str) -> str:
+    """The bold title post-review.js puts at the start of each finding."""
+    match = re.search(r"\*\*(.+?)\*\*", body)
+    return match.group(1) if match else body[:120]
+
+
+def previous_findings(comments: list[dict], reviews: list[dict]) -> str:
+    """Findings posted by earlier runs, inline with their replies or in a review body."""
+    found = []
+    for comment in comments:
+        if not FINDING_MARKER.search(comment["body"]):
+            continue
+        line = comment.get("line") or comment.get("original_line")
+        replies = [
+            f"    - reply by {reply['user']['login']}: {reply['body'].strip()}"
+            for reply in comments
+            if reply.get("in_reply_to_id") == comment["id"]
+        ]
+        found.append(
+            "\n".join(
+                [f"- {comment['path']}:{line}: {title(comment['body'])}", *replies]
+            )
+        )
+    for review in reviews:
+        body = review["body"] or ""
+        if REVIEW_MARKER in body:
+            found += [
+                f"- {title(chunk)}"
+                for chunk in body.split("\n\n")
+                if chunk.startswith(FINDING_ICONS)
+            ]
+    return "\n".join(dict.fromkeys(found)) or "(none)"
+
+
+def main() -> None:
+    tmp = Path(os.environ["RUNNER_TEMP"])
+    pr = json.loads((tmp / "pr.json").read_text())
+    comments = [
+        c for page in json.loads((tmp / "comments.json").read_text()) for c in page
+    ]
+    reviews = [
+        r for page in json.loads((tmp / "reviews.json").read_text()) for r in page
+    ]
+    prompt = (tmp / "code-review" / "prompt.md").read_text()
+    values = {
+        "PR_NUMBER": str(pr["number"]),
+        "REPOSITORY": os.environ["REPOSITORY"],
+        "BASE_SHA": pr["base"]["sha"],
+        "HEAD_SHA": pr["head"]["sha"],
+        "LANGUAGE": os.environ["LANGUAGE"],
+        "PR_TITLE": pr["title"],
+        "PR_BODY": pr["body"] or "(none)",
+        "PREVIOUS_FINDINGS": previous_findings(comments, reviews),
+    }
+    for key, value in values.items():
+        prompt = prompt.replace("{" + key + "}", value)
+    (tmp / "prompt.md").write_text(prompt)
+
+
+if __name__ == "__main__":
+    main()
