@@ -1,8 +1,8 @@
 """Fill code-review/prompt.md for one PR.
 
-Reads pr.json, comments.json and reviews.json (GitHub API responses; the last
-two from `gh api --paginate --slurp`) from RUNNER_TEMP and writes
-RUNNER_TEMP/prompt.md.
+Reads pr.json, comments.json, reviews.json (GitHub API responses; comments and
+reviews from `gh api --paginate --slurp`) and issues.json (the issues the PR
+closes) from RUNNER_TEMP and writes RUNNER_TEMP/prompt.md.
 """
 
 import json
@@ -49,6 +49,17 @@ def previous_findings(comments: list[dict], reviews: list[dict]) -> str:
     return "\n".join(dict.fromkeys(found)) or "(none)"
 
 
+def linked_issues(issues: list[dict]) -> str:
+    """Title and body of each issue the PR closes."""
+    return (
+        "\n\n".join(
+            f"#{i['number']} {i['title']}\n{(i['body'] or '').strip()[:6000]}"
+            for i in issues
+        )
+        or "(none)"
+    )
+
+
 def main() -> None:
     tmp = Path(os.environ["RUNNER_TEMP"])
     pr = json.loads((tmp / "pr.json").read_text())
@@ -67,6 +78,7 @@ def main() -> None:
         "LANGUAGE": os.environ["LANGUAGE"],
         "PR_TITLE": pr["title"],
         "PR_BODY": pr["body"] or "(none)",
+        "LINKED_ISSUES": linked_issues(json.loads((tmp / "issues.json").read_text())),
         "PREVIOUS_FINDINGS": previous_findings(comments, reviews),
     }
     for key, value in values.items():

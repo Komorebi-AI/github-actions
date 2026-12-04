@@ -5,8 +5,12 @@ PR title: {PR_TITLE}
 PR description:
 {PR_BODY}
 
+Issues this PR closes:
+{LINKED_ISSUES}
+
 Review for:
 
+0. Intent: check the change against the issues above and against any plan or spec file in the repository that the PR description or commit messages point to (read it). Report what the PR sets out to implement from them but misses or gets wrong, quoting the line of the issue or plan; one issue may be split across several PRs, so do not report parts the PR does not attempt. Skip this check when there is no issue and no plan: the PR description alone may be generated and out of date.
 1. Correctness: bugs, broken edge cases, wrong error handling, race conditions, security issues, behaviour that contradicts the PR description. Only report issues you can justify from the code; say what input or state triggers them.
 2. Reuse and duplication: for every new function, class, constant, query or helper, search the repository by purpose (not only by name) for existing code that already does the same or nearly the same thing, and flag new code that should call an existing helper or module. Name the existing symbol and file:line.
 3. Leftovers of the change: for every function, class, attribute, column, config key, CLI flag or behaviour the PR removes or renames, search the whole repository (code, tools, scripts, tests, docs, comments, docstrings) for remaining uses and stale mentions. Also check that comments, docstrings, README, AGENTS.md/CLAUDE.md and CLI help describing the code the PR changes still match its new behaviour.

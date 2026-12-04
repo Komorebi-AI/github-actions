@@ -73,6 +73,7 @@ jobs:
       )
     permissions:
       contents: read
+      issues: read
       pull-requests: read
     outputs:
       result: ${{ steps.codex.outputs.final-message }}
@@ -91,6 +92,11 @@ jobs:
           gh api "repos/$REPO/pulls/$PR_NUMBER" > "$RUNNER_TEMP/pr.json"
           gh api --paginate --slurp "repos/$REPO/pulls/$PR_NUMBER/comments" > "$RUNNER_TEMP/comments.json"
           gh api --paginate --slurp "repos/$REPO/pulls/$PR_NUMBER/reviews" > "$RUNNER_TEMP/reviews.json"
+          # Issues the PR closes ("Closes #N" or linked in the sidebar), to check the change against.
+          gh api graphql -F owner="${REPO%/*}" -F name="${REPO#*/}" -F pr="$PR_NUMBER" \
+            -f query='query($owner: String!, $name: String!, $pr: Int!) { repository(owner: $owner, name: $name) {
+              pullRequest(number: $pr) { closingIssuesReferences(first: 10) { nodes { number title body } } } } }' \
+            --jq '.data.repository.pullRequest.closingIssuesReferences.nodes' > "$RUNNER_TEMP/issues.json"
           jq -r '"number=\(.number)\nbase_sha=\(.base.sha)\nhead_sha=\(.head.sha)"' "$RUNNER_TEMP/pr.json" >> "$GITHUB_OUTPUT"
           # PRs from forks get no secrets on pull_request; skip them on /code-review too.
           jq -r --arg repo "$REPO" '"fork=\(.head.repo.full_name != $repo)"' "$RUNNER_TEMP/pr.json" >> "$GITHUB_OUTPUT"
