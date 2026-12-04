@@ -14,15 +14,11 @@ on:
       effort:
         required: false
         type: string
-        default: ''
+        default: medium
       language:
         required: false
         type: string
         default: English
-      max-tokens-budget:
-        required: false
-        type: string
-        default: '400000'
     secrets:
       openai-api-key:
         required: true
@@ -35,7 +31,7 @@ jobs:
   review:
     runs-on: ${{ inputs.runs-on }}
     timeout-minutes: 30
-    # Only PR events and "/open-code-review" comments from members share the
+    # Only PR events and "/code-review" comments from members share the
     # per-PR group; any other comment gets a unique group so it can't cancel a
     # running review.
     concurrency:
@@ -48,7 +44,7 @@ jobs:
               && github.event.issue.pull_request
               && github.event.comment.user.type != 'Bot'
               && contains(fromJSON('["MEMBER","OWNER","COLLABORATOR"]'), github.event.comment.author_association)
-              && startsWith(github.event.comment.body, '/open-code-review')
+              && startsWith(github.event.comment.body, '/code-review')
             )
           )
           && format('code-review-{0}-{1}', github.repository, github.event.pull_request.number || github.event.issue.number)
@@ -56,14 +52,101 @@ jobs:
         }}
       cancel-in-progress: true
     if: >-
-      (github.event_name == 'pull_request' && !github.event.pull_request.draft)
+      (
+        github.event_name == 'pull_request'
+        && !github.event.pull_request.draft
+        && github.event.pull_request.user.type != 'Bot'
+      )
       || (
         github.event_name == 'issue_comment'
         && github.event.issue.pull_request
         && github.event.comment.user.type != 'Bot'
         && contains(fromJSON('["MEMBER","OWNER","COLLABORATOR"]'), github.event.comment.author_association)
-        && startsWith(github.event.comment.body, '/open-code-review')
+        && startsWith(github.event.comment.body, '/code-review')
       )
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      result: ${{ steps.codex.outputs.final-message }}
+      pr-number: ${{ steps.pr.outputs.number }}
+      head-sha: ${{ steps.pr.outputs.head_sha }}
+    steps:
+      # issue_comment events carry no PR refs, so read them from the API for
+      # both event types.
+      - name: Get PR
+        id: pr
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number || github.event.issue.number }}
+        run: |
+          gh api "repos/$REPO/pulls/$PR_NUMBER" > "$RUNNER_TEMP/pr.json"
+          jq -r '"number=\(.number)\nbase_sha=\(.base.sha)\nhead_sha=\(.head.sha)"' "$RUNNER_TEMP/pr.json" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ steps.pr.outputs.head_sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      # Prompt and schema at the revision of this workflow, kept outside the
+      # workspace Codex reviews.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .komorebi-code-review
+          sparse-checkout: code-review
+          persist-credentials: false
+      - name: Build prompt
+        id: prompt
+        env:
+          REPOSITORY: ${{ github.repository }}
+          LANGUAGE: ${{ inputs.language }}
+        run: |
+          mv .komorebi-code-review/code-review "$RUNNER_TEMP/code-review"
+          rm -rf .komorebi-code-review
+          python3 - <<'EOF'
+          import json, os
+          tmp = os.environ["RUNNER_TEMP"]
+          pr = json.load(open(f"{tmp}/pr.json"))
+          prompt = open(f"{tmp}/code-review/prompt.md").read()
+          for key, value in {
+              "PR_NUMBER": str(pr["number"]),
+              "REPOSITORY": os.environ["REPOSITORY"],
+              "BASE_SHA": pr["base"]["sha"],
+              "HEAD_SHA": pr["head"]["sha"],
+              "LANGUAGE": os.environ["LANGUAGE"],
+              "PR_TITLE": pr["title"],
+              "PR_BODY": pr["body"] or "(none)",
+          }.items():
+              prompt = prompt.replace("{" + key + "}", value)
+          open(f"{tmp}/prompt.md", "w").write(prompt)
+          EOF
+          {
+            delimiter="PROMPT_$(openssl rand -hex 16)"
+            echo "text<<$delimiter"
+            cat "$RUNNER_TEMP/prompt.md"
+            echo "$delimiter"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Run Codex
+        id: codex
+        uses: openai/codex-action@306c6a196a99dcc6582530c396a19d2672d5e9ec # v1.14
+        with:
+          openai-api-key: ${{ secrets.openai-api-key }}
+          prompt: ${{ steps.prompt.outputs.text }}
+          output-schema-file: ${{ runner.temp }}/code-review/schema.json
+          model: ${{ inputs.model }}
+          effort: ${{ inputs.effort }}
+          permission-profile: ":read-only"
+
+  post:
+    needs: review
+    if: needs.review.outputs.result != ''
+    runs-on: ${{ inputs.runs-on }}
+    timeout-minutes: 10
     permissions:
       contents: read
       pull-requests: write
@@ -79,38 +162,30 @@ jobs:
         with:
           app-id: ${{ secrets.app-id }}
           private-key: ${{ secrets.app-private-key }}
-          permission-contents: read
           permission-pull-requests: write
 
-      # issue_comment events carry no PR refs.
-      - name: Get PR refs
-        id: pr
-        if: github.event_name == 'issue_comment'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          REPO: ${{ github.repository }}
-          PR_NUMBER: ${{ github.event.issue.number }}
-        run: |
-          gh api "repos/$REPO/pulls/$PR_NUMBER" \
-            --jq '"base_ref=\(.base.ref)\nhead_sha=\(.head.sha)"' >> "$GITHUB_OUTPUT"
-
-      - uses: alibaba/open-code-review@90457245bcd4a0af3ad32856c8a4f03051c43e5f # v1.14.9
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ocr_version: 1.14.9
-          llm_url: https://api.openai.com/v1
-          llm_auth_token: ${{ secrets.openai-api-key }}
-          llm_model: ${{ inputs.model }}
-          llm_use_anthropic: 'false'
-          llm_protocol: openai-responses
-          effort: ${{ inputs.effort }}
-          language: ${{ inputs.language }}
-          max_tokens_budget: ${{ inputs.max-tokens-budget }}
-          github_token: ${{ steps.app-token.outputs.token || github.token }}
-          # Review only commits pushed since the last review, and don't
-          # repost comments on lines already commented.
-          checkpoint_range: 'true'
-          incremental: 'true'
-          # "/open-code-review full" re-reviews the whole PR.
-          full_review: ${{ github.event_name == 'issue_comment' && startsWith(github.event.comment.body, '/open-code-review full') }}
-          base_ref: ${{ steps.pr.outputs.base_ref }}
-          head_sha: ${{ steps.pr.outputs.head_sha }}
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .komorebi-code-review
+          sparse-checkout: code-review
+          persist-credentials: false
+
+      - name: Save Codex output
+        env:
+          RESULT: ${{ needs.review.outputs.result }}
+        run: printf '%s' "$RESULT" > "$RUNNER_TEMP/result.json"
+
+      - name: Post review
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          RESULT_FILE: ${{ runner.temp }}/result.json
+          PR_NUMBER: ${{ needs.review.outputs.pr-number }}
+          HEAD_SHA: ${{ needs.review.outputs.head-sha }}
+          MODEL: ${{ inputs.model }}
+        with:
+          github-token: ${{ steps.app-token.outputs.token || github.token }}
+          script: |
+            const run = require(`${process.env.GITHUB_WORKSPACE}/.komorebi-code-review/code-review/post-review.js`);
+            await run({ github, context, core });

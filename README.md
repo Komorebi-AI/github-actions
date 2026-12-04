@@ -26,13 +26,15 @@ Automatically upgrades vulnerable dependencies (direct and transitive) in `uv.lo
 
 ### code-review
 
-Reviews pull requests with [open-code-review](https://github.com/alibaba/open-code-review) using OpenAI models, posting inline review comments and a summary comment on the PR. It runs on non-draft PRs (opened, synchronize, reopened) and on `/open-code-review` comments from organization members (`/open-code-review full` re-reviews the whole PR). After the first review, each push reviews only the commits since the last reviewed head, and lines that already have a bot comment are not commented again. Reviews are posted as `COMMENT`, so they never approve or block a PR.
+Reviews pull requests with [Codex](https://github.com/openai/codex-action) and OpenAI models. Codex reads the PR diff, the PR description and the rest of the repository (read-only, no network) and reports bugs, duplicated code that should reuse existing helpers, leftovers of removed or renamed code, effects on callers and scripts, design problems and convention breaks, following the repository's `AGENTS.md`/`CLAUDE.md`. The review prompt is `code-review/prompt.md` and the output format `code-review/schema.json`.
 
-Inputs: `model` (default `gpt-5.4`), `effort` (`low`, `medium`, `high`), `language` (default `English`), `max-tokens-budget` (default `400000` tokens per run), `runs-on`.
+It runs on non-draft PRs not opened by bots, and on `/code-review` comments from organization members. Findings on lines of the diff are posted as inline comments of one review, the rest in the review body, together with a summary and a `simple`/`complex` classification. Findings already posted in an earlier review of the PR are not repeated, and no review is posted when a run has no new findings. Reviews are posted as `COMMENT`, so they never approve or block a PR.
 
-Secrets: `openai-api-key` (required). `app-id` and `app-private-key` are optional: when set, comments are posted as that GitHub App instead of `github-actions[bot]`. The App needs `pull-requests: write` and `contents: read`.
+Inputs: `model` (default `gpt-5.4`), `effort` (default `medium`), `language` of the review (default `English`), `runs-on`.
 
-Per-repo review rules and excluded paths go in `.opencodereview/rule.json` in the calling repository ([review rules](https://github.com/alibaba/open-code-review/blob/main/pages/src/content/docs/en/review-rules.md)). They are read from the base branch, not from the PR.
+Secrets: `openai-api-key` (required). `app-id` and `app-private-key` are optional: when set, the review is posted as that GitHub App instead of `github-actions[bot]`. The App needs `pull-requests: write`.
+
+The OpenAI key is only available to the Codex job, which has read-only repository permissions; the review is posted by a separate job.
 
 ## Actions
 
@@ -171,6 +173,8 @@ permissions:
 jobs:
   code-review:
     uses: Komorebi-AI/github-actions/.github/workflows/code-review.yml@main
+    with:
+      language: Spanish
     secrets:
       openai-api-key: ${{ secrets.OPENAI_API_KEY }}
       app-id: ${{ secrets.REVIEW_APP_ID }}
