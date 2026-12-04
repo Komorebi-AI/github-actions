@@ -19,10 +19,6 @@ on:
         required: false
         type: string
         default: Spanish
-      min-confidence:
-        required: false
-        type: number
-        default: 0.7
     # With `secrets: inherit` the org secrets OPENAI_API_KEY, REVIEW_APP_ID and
     # REVIEW_APP_PRIVATE_KEY are used; these override them when passed.
     secrets:
@@ -190,7 +186,6 @@ jobs:
           PR_NUMBER: ${{ needs.review.outputs.pr-number }}
           HEAD_SHA: ${{ needs.review.outputs.head-sha }}
           MODEL: ${{ inputs.model }}
-          MIN_CONFIDENCE: ${{ inputs.min-confidence }}
         with:
           github-token: ${{ steps.app-token.outputs.token || github.token }}
           script: |

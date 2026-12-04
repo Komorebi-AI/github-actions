@@ -34,7 +34,7 @@ Earlier reviews: these are findings this reviewer already posted on earlier vers
 {PREVIOUS_FINDINGS}
 </earlier-findings>
 
-Give each finding a `confidence` between 0 and 1 that it is a real problem the author should fix.
+Give each finding a `severity`: `high` for problems that break behaviour, lose or corrupt data or open a security hole; `medium` for other problems the author should fix before merging; `low` for real but optional improvements, such as small cleanups, naming or documentation details.
 
 Write every finding and the summary in {LANGUAGE}. For each finding give the file path relative to the repository root and a line in the PR's version of that file, preferably a line the PR added or changed. Give the range of lines the finding is about as `start_line`–`line` (the same line twice for one line). When the fix is a small change confined to those lines, put in `suggestion` the exact text that should replace them, as complete lines with their indentation; otherwise leave `suggestion` empty.
 

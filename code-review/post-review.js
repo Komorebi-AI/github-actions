@@ -46,6 +46,10 @@ function formatFinding(f, withLocation, withSuggestion = false) {
   return `${icon} **${f.title}** (${f.severity}, ${f.category})${where}\n\n${f.body}${suggestion}\n\n${fpMarker(fingerprint(f))}`;
 }
 
+// One paragraph per minor finding; its own marker keeps it out of the approval check.
+const formatMinor = (f) =>
+  `${SEVERITY_ICON.low} **${f.title}** — \`${f.path}:${f.line}\`: ${f.body} <!-- code-review-minor:${fingerprint(f)} -->`;
+
 // Bot review threads on the PR that are still open.
 async function openBotThreads(github, owner, repo, prNumber) {
   const query = `query($owner: String!, $repo: String!, $pr: Int!, $cursor: String) {
@@ -120,7 +124,7 @@ module.exports = async ({ github, context, core }) => {
   // comments count, so nobody can silence a finding by posting its marker.
   const posted = new Set();
   const collect = (text) => {
-    for (const m of (text || "").matchAll(/<!-- code-review-fp:([0-9a-f]+) -->/g)) posted.add(m[1]);
+    for (const m of (text || "").matchAll(/<!-- code-review-(?:fp|minor):([0-9a-f]+) -->/g)) posted.add(m[1]);
   };
   const reviews = await github.paginate(github.rest.pulls.listReviews, { owner, repo, pull_number: prNumber, per_page: 100 });
   const previousRuns = reviews.filter((r) => r.user?.type === "Bot" && (r.body || "").includes(MARKER));
@@ -130,26 +134,24 @@ module.exports = async ({ github, context, core }) => {
   const comments = await github.paginate(github.rest.pulls.listReviewComments, { owner, repo, pull_number: prNumber, per_page: 100 });
   comments.filter((c) => c.user?.type === "Bot").forEach((c) => collect(c.body));
 
-  const minConfidence = Number(process.env.MIN_CONFIDENCE || 0);
-  const confident = result.findings.filter((f) => f.confidence >= minConfidence);
-  for (const f of result.findings.filter((f) => !confident.includes(f))) {
-    core.info(`Dropped (confidence ${f.confidence} < ${minConfidence}): ${f.path}:${f.line} ${f.title}`);
-  }
-  const fresh = confident.filter((f) => !posted.has(fingerprint(f)));
-  const repeated = confident.length - fresh.length;
-  const inline = fresh.filter((f) => diffLines.get(f.path)?.has(f.line));
-  const general = fresh.filter((f) => !inline.includes(f));
+  // Low-severity findings are optional: listed collapsed in the body, they never block approval.
+  const isMinor = (f) => f.severity === "low";
+  const fresh = result.findings.filter((f) => !posted.has(fingerprint(f)));
+  const repeated = result.findings.length - fresh.length;
+  const minor = fresh.filter(isMinor);
+  const inline = fresh.filter((f) => !isMinor(f) && diffLines.get(f.path)?.has(f.line));
+  const general = fresh.filter((f) => !isMinor(f) && !inline.includes(f));
 
   core.info(`Complexity: ${result.complexity} (${result.complexity_reason})`);
   if (result.complexity === "complex") {
     await requestHumanReview(github, core, owner, repo, pr, files, reviews);
   }
 
-  // Approve simple PRs with nothing left to fix: no findings now, none in earlier review bodies,
+  // Approve simple PRs with nothing left to fix: only minor findings now, none in earlier review bodies,
   // no open bot threads, and never one already labelled for human review.
   const approve =
     result.complexity === "simple" &&
-    confident.length === 0 &&
+    result.findings.every(isMinor) &&
     !bodyFindings &&
     !pr.labels.some((l) => l.name === LABEL) &&
     (await openBotThreads(github, owner, repo, prNumber)) === 0;
@@ -174,9 +176,12 @@ module.exports = async ({ github, context, core }) => {
     `### 🤖 Code review (${model})`,
     result.summary,
     `**Complexity:** ${result.complexity}`,
-    fresh.length === 0 ? "No findings." : `**Findings:** ${inline.length} inline, ${general.length} below.`,
+    fresh.length === 0 ? "No findings." : `**Findings:** ${inline.length} inline, ${general.length} below, ${minor.length} minor.`,
     repeated > 0 ? `_${repeated} finding(s) already reported in earlier reviews are not repeated._` : "",
     ...general.map((f) => formatFinding(f, true)),
+    minor.length > 0
+      ? `<details><summary>Minor (optional): ${minor.length}</summary>\n\n${minor.map(formatMinor).join("\n\n")}\n\n</details>`
+      : "",
   ]
     .filter(Boolean)
     .join("\n\n");
@@ -197,7 +202,7 @@ module.exports = async ({ github, context, core }) => {
     const fallback = [body, ...inline.map((f) => formatFinding(f, true))].join("\n\n");
     await github.rest.pulls.createReview({ owner, repo, pull_number: prNumber, commit_id: headSha, event: "COMMENT", body: fallback });
   }
-  core.info(`Posted ${inline.length} inline and ${general.length} general finding(s) (${event}); skipped ${repeated} repeated.`);
+  core.info(`Posted ${inline.length} inline, ${general.length} general and ${minor.length} minor finding(s) (${event}); skipped ${repeated} repeated.`);
 };
 
 // Label a complex PR once and, unless a human is already on it, request the suggested reviewers.

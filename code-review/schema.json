@@ -20,7 +20,6 @@
         "required": [
           "severity",
           "category",
-          "confidence",
           "path",
           "start_line",
           "line",
@@ -35,7 +34,8 @@
               "high",
               "medium",
               "low"
-            ]
+            ],
+            "description": "high/medium: should be fixed before merging; low: real but optional."
           },
           "category": {
             "type": "string",
@@ -49,10 +49,6 @@
               "design",
               "convention"
             ]
-          },
-          "confidence": {
-            "type": "number",
-            "description": "0-1: how sure you are that this is a real problem the author should fix."
           },
           "path": {
             "type": "string"
