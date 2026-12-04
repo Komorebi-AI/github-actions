@@ -13,6 +13,10 @@ from pathlib import Path
 REVIEW_MARKER = "<!-- komorebi-code-review -->"
 FINDING_MARKER = re.compile(r"<!-- code-review-fp:[0-9a-f]+ -->")
 FINDING_ICONS = ("🔴", "🟠", "🟡")
+# Tags that delimit PR text in prompt.md; removed from that text so it cannot close them.
+DATA_TAGS = re.compile(
+    r"</?(pr-title|pr-description|closed-issues|earlier-findings)>", re.I
+)
 
 
 def title(body: str) -> str:
@@ -80,6 +84,8 @@ def main() -> None:
         "LINKED_ISSUES": linked_issues(json.loads((tmp / "issues.json").read_text())),
         "PREVIOUS_FINDINGS": previous_findings(comments, reviews),
     }
+    for key in ("PR_TITLE", "PR_BODY", "LINKED_ISSUES", "PREVIOUS_FINDINGS"):
+        values[key] = DATA_TAGS.sub("", values[key])
     # One pass, so placeholders inside the PR text are not filled in.
     prompt = re.sub(r"\{(" + "|".join(values) + r")\}", lambda m: values[m[1]], prompt)
     (tmp / "prompt.md").write_text(prompt)
