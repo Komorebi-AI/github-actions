@@ -121,6 +121,8 @@ module.exports = async ({ github, context, core }) => {
   const reviews = await github.paginate(github.rest.pulls.listReviews, { owner, repo, pull_number: prNumber, per_page: 100 });
   const previousRuns = reviews.filter((r) => (r.body || "").includes(MARKER));
   previousRuns.forEach((r) => collect(r.body));
+  // Findings posted in a review body have no thread to resolve, so they block approval for good.
+  const bodyFindings = previousRuns.some((r) => /code-review-fp:/.test(r.body));
   const comments = await github.paginate(github.rest.pulls.listReviewComments, { owner, repo, pull_number: prNumber, per_page: 100 });
   comments.forEach((c) => collect(c.body));
 
@@ -139,9 +141,14 @@ module.exports = async ({ github, context, core }) => {
     await requestHumanReview(github, core, owner, repo, pr, files, reviews);
   }
 
-  // Approve simple PRs with nothing left to fix: no findings now and no open bot threads.
+  // Approve simple PRs with nothing left to fix: no findings now, none in earlier review bodies,
+  // no open bot threads, and never one already labelled for human review.
   const approve =
-    result.complexity === "simple" && confident.length === 0 && (await openBotThreads(github, owner, repo, prNumber)) === 0;
+    result.complexity === "simple" &&
+    confident.length === 0 &&
+    !bodyFindings &&
+    !pr.labels.some((l) => l.name === LABEL) &&
+    (await openBotThreads(github, owner, repo, prNumber)) === 0;
 
   const alreadyApproved = previousRuns.at(-1)?.state === "APPROVED";
   if (previousRuns.length > 0 && fresh.length === 0 && (!approve || alreadyApproved)) {

@@ -156,7 +156,7 @@ jobs:
       contents: read
       pull-requests: write
     env:
-      HAS_APP: ${{ secrets.app-id != '' || secrets.REVIEW_APP_ID != '' }}
+      HAS_APP: ${{ (secrets.app-id != '' || secrets.REVIEW_APP_ID != '') && (secrets.app-private-key != '' || secrets.REVIEW_APP_PRIVATE_KEY != '') }}
     steps:
       # Post as the review bot App when its credentials are passed, otherwise
       # as github-actions[bot].
