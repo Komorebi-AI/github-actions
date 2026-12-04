@@ -32,7 +32,9 @@ def previous_findings(
     then the people's comments on the PR conversation, where body findings get answered."""
     found = []
     for comment in comments:
-        if not FINDING_MARKER.search(comment["body"]):
+        if comment["user"]["type"] != "Bot" or not FINDING_MARKER.search(
+            comment["body"]
+        ):
             continue
         line = comment.get("line") or comment.get("original_line")
         replies = [
@@ -47,7 +49,7 @@ def previous_findings(
         )
     for review in reviews:
         body = review["body"] or ""
-        if REVIEW_MARKER in body:
+        if review["user"]["type"] == "Bot" and REVIEW_MARKER in body:
             for chunk in body.split("\n\n"):
                 if chunk.startswith(FINDING_ICONS):
                     where = re.search(r" — `([^`]+)`", chunk.split("\n")[0])

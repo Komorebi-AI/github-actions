@@ -51,13 +51,16 @@ async function openBotThreads(github, owner, repo, prNumber) {
   const query = `query($owner: String!, $repo: String!, $pr: Int!, $cursor: String) {
     repository(owner: $owner, name: $repo) { pullRequest(number: $pr) {
       reviewThreads(first: 100, after: $cursor) { pageInfo { hasNextPage endCursor }
-        nodes { isResolved comments(first: 1) { nodes { body } } } } } } }`;
+        nodes { isResolved comments(first: 1) { nodes { body author { __typename } } } } } } } }`;
   let open = 0;
   let cursor = null;
   do {
     const data = await github.graphql(query, { owner, repo, pr: prNumber, cursor });
     const threads = data.repository.pullRequest.reviewThreads;
-    open += threads.nodes.filter((t) => !t.isResolved && /code-review-fp:/.test(t.comments.nodes[0]?.body || "")).length;
+    open += threads.nodes.filter((t) => {
+      const first = t.comments.nodes[0];
+      return !t.isResolved && first?.author?.__typename === "Bot" && /code-review-fp:/.test(first.body);
+    }).length;
     cursor = threads.pageInfo.hasNextPage ? threads.pageInfo.endCursor : null;
   } while (cursor);
   return open;
@@ -113,18 +116,19 @@ module.exports = async ({ github, context, core }) => {
   const files = await github.paginate(github.rest.pulls.listFiles, { owner, repo, pull_number: prNumber, per_page: 100 });
   const diffLines = new Map(files.map((f) => [f.filename, commentableLines(f.patch)]));
 
-  // Fingerprints of findings posted by earlier runs, inline or in a review body.
+  // Fingerprints of findings posted by earlier runs, inline or in a review body; only bots'
+  // comments count, so nobody can silence a finding by posting its marker.
   const posted = new Set();
   const collect = (text) => {
     for (const m of (text || "").matchAll(/<!-- code-review-fp:([0-9a-f]+) -->/g)) posted.add(m[1]);
   };
   const reviews = await github.paginate(github.rest.pulls.listReviews, { owner, repo, pull_number: prNumber, per_page: 100 });
-  const previousRuns = reviews.filter((r) => (r.body || "").includes(MARKER));
+  const previousRuns = reviews.filter((r) => r.user?.type === "Bot" && (r.body || "").includes(MARKER));
   previousRuns.forEach((r) => collect(r.body));
   // Findings posted in a review body have no thread to resolve, so they block approval for good.
   const bodyFindings = previousRuns.some((r) => /code-review-fp:/.test(r.body));
   const comments = await github.paginate(github.rest.pulls.listReviewComments, { owner, repo, pull_number: prNumber, per_page: 100 });
-  comments.forEach((c) => collect(c.body));
+  comments.filter((c) => c.user?.type === "Bot").forEach((c) => collect(c.body));
 
   const minConfidence = Number(process.env.MIN_CONFIDENCE || 0);
   const confident = result.findings.filter((f) => f.confidence >= minConfidence);
@@ -150,7 +154,16 @@ module.exports = async ({ github, context, core }) => {
     !pr.labels.some((l) => l.name === LABEL) &&
     (await openBotThreads(github, owner, repo, prNumber)) === 0;
 
-  const alreadyApproved = previousRuns.at(-1)?.state === "APPROVED";
+  // Branch rules may keep approvals after new pushes, so withdraw the bot's own when it no longer approves.
+  if (!approve) {
+    for (const r of previousRuns.filter((r) => r.state === "APPROVED")) {
+      await github.rest.pulls.dismissReview({ owner, repo, pull_number: prNumber, review_id: r.id, message: "Superseded by a newer code review." });
+      core.info(`Dismissed earlier approval ${r.id}.`);
+    }
+  }
+
+  const last = previousRuns.at(-1);
+  const alreadyApproved = last?.state === "APPROVED" && last.commit_id === headSha;
   if (previousRuns.length > 0 && fresh.length === 0 && (!approve || alreadyApproved)) {
     core.info(`No new findings (${repeated} already posted); not posting a review.`);
     return;
