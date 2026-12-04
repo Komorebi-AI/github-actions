@@ -1,8 +1,8 @@
 """Fill code-review/prompt.md for one PR.
 
-Reads pr.json, comments.json, reviews.json (GitHub API responses; comments and
-reviews from `gh api --paginate --slurp`) and issues.json (the issues the PR
-closes) from RUNNER_TEMP and writes RUNNER_TEMP/prompt.md.
+Reads pr.json, comments.json, reviews.json, conversation.json (GitHub API
+responses; the last three from `gh api --paginate --slurp`) and issues.json (the
+issues the PR closes) from RUNNER_TEMP and writes RUNNER_TEMP/prompt.md.
 """
 
 import json
@@ -25,8 +25,11 @@ def title(body: str) -> str:
     return match.group(1) if match else body[:120]
 
 
-def previous_findings(comments: list[dict], reviews: list[dict]) -> str:
-    """Findings posted by earlier runs, inline with their replies or in a review body."""
+def previous_findings(
+    comments: list[dict], reviews: list[dict], conversation: list[dict]
+) -> str:
+    """Findings posted by earlier runs, inline with their replies or in a review body,
+    then the people's comments on the PR conversation, where body findings get answered."""
     found = []
     for comment in comments:
         if not FINDING_MARKER.search(comment["body"]):
@@ -49,7 +52,14 @@ def previous_findings(comments: list[dict], reviews: list[dict]) -> str:
                 if chunk.startswith(FINDING_ICONS):
                     where = re.search(r" — `([^`]+)`", chunk.split("\n")[0])
                     found.append(f"- {where[1] + ': ' if where else ''}{title(chunk)}")
-    return "\n".join(dict.fromkeys(found)) or "(none)"
+    if not found:
+        return "(none)"
+    found += [
+        f"- comment by {c['user']['login']}: {c['body'].strip()[:2000]}"
+        for c in conversation
+        if c["user"]["type"] != "Bot" and not c["body"].startswith("/code-review")
+    ]
+    return "\n".join(dict.fromkeys(found))
 
 
 def linked_issues(issues: list[dict]) -> str:
@@ -72,6 +82,9 @@ def main() -> None:
     reviews = [
         r for page in json.loads((tmp / "reviews.json").read_text()) for r in page
     ]
+    conversation = [
+        c for page in json.loads((tmp / "conversation.json").read_text()) for c in page
+    ]
     prompt = (tmp / "code-review" / "prompt.md").read_text()
     values = {
         "PR_NUMBER": str(pr["number"]),
@@ -82,7 +95,7 @@ def main() -> None:
         "PR_TITLE": pr["title"],
         "PR_BODY": pr["body"] or "(none)",
         "LINKED_ISSUES": linked_issues(json.loads((tmp / "issues.json").read_text())),
-        "PREVIOUS_FINDINGS": previous_findings(comments, reviews),
+        "PREVIOUS_FINDINGS": previous_findings(comments, reviews, conversation),
     }
     for key in ("PR_TITLE", "PR_BODY", "LINKED_ISSUES", "PREVIOUS_FINDINGS"):
         values[key] = DATA_TAGS.sub("", values[key])

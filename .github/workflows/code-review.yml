@@ -92,6 +92,7 @@ jobs:
           gh api "repos/$REPO/pulls/$PR_NUMBER" > "$RUNNER_TEMP/pr.json"
           gh api --paginate --slurp "repos/$REPO/pulls/$PR_NUMBER/comments" > "$RUNNER_TEMP/comments.json"
           gh api --paginate --slurp "repos/$REPO/pulls/$PR_NUMBER/reviews" > "$RUNNER_TEMP/reviews.json"
+          gh api --paginate --slurp "repos/$REPO/issues/$PR_NUMBER/comments" > "$RUNNER_TEMP/conversation.json"
           # Issues the PR closes ("Closes #N" or linked in the sidebar), to check the change against.
           gh api graphql -F owner="${REPO%/*}" -F name="${REPO#*/}" -F pr="$PR_NUMBER" \
             -f query='query($owner: String!, $name: String!, $pr: Int!) { repository(owner: $owner, name: $name) {
