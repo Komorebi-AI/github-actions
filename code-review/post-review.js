@@ -122,9 +122,10 @@ module.exports = async ({ github, context, core }) => {
 
   // Fingerprints of findings posted by earlier runs, inline or in a review body; only bots'
   // comments count, so nobody can silence a finding by posting its marker.
-  const posted = new Set();
+  // Minor ones are kept apart so a finding raised again with a higher severity is posted.
+  const posted = { fp: new Set(), minor: new Set() };
   const collect = (text) => {
-    for (const m of (text || "").matchAll(/<!-- code-review-(?:fp|minor):([0-9a-f]+) -->/g)) posted.add(m[1]);
+    for (const m of (text || "").matchAll(/<!-- code-review-(fp|minor):([0-9a-f]+) -->/g)) posted[m[1]].add(m[2]);
   };
   const reviews = await github.paginate(github.rest.pulls.listReviews, { owner, repo, pull_number: prNumber, per_page: 100 });
   const previousRuns = reviews.filter((r) => r.user?.type === "Bot" && (r.body || "").includes(MARKER));
@@ -136,16 +137,14 @@ module.exports = async ({ github, context, core }) => {
 
   // Low-severity findings are optional: listed collapsed in the body, they never block approval.
   const isMinor = (f) => f.severity === "low";
-  const fresh = result.findings.filter((f) => !posted.has(fingerprint(f)));
+  const isPosted = (fp, minor) => posted.fp.has(fp) || (minor && posted.minor.has(fp));
+  const fresh = result.findings.filter((f) => !isPosted(fingerprint(f), isMinor(f)));
   const repeated = result.findings.length - fresh.length;
   const minor = fresh.filter(isMinor);
   const inline = fresh.filter((f) => !isMinor(f) && diffLines.get(f.path)?.has(f.line));
   const general = fresh.filter((f) => !isMinor(f) && !inline.includes(f));
 
   core.info(`Complexity: ${result.complexity} (${result.complexity_reason})`);
-  if (result.complexity === "complex") {
-    await requestHumanReview(github, core, owner, repo, pr, files, reviews);
-  }
 
   // Approve simple PRs with nothing left to fix: only minor findings now, none in earlier review bodies,
   // no open bot threads, and never one already labelled for human review.
@@ -162,6 +161,9 @@ module.exports = async ({ github, context, core }) => {
       await github.rest.pulls.dismissReview({ owner, repo, pull_number: prNumber, review_id: r.id, message: "Superseded by a newer code review." });
       core.info(`Dismissed earlier approval ${r.id}.`);
     }
+  }
+  if (result.complexity === "complex") {
+    await requestHumanReview(github, core, owner, repo, pr, files, reviews);
   }
 
   const last = previousRuns.at(-1);
@@ -197,6 +199,7 @@ module.exports = async ({ github, context, core }) => {
   try {
     await github.rest.pulls.createReview({ owner, repo, pull_number: prNumber, commit_id: headSha, event, body, comments: reviewComments });
   } catch (error) {
+    if (reviewComments.length === 0) throw error;
     // A line GitHub rejects fails the whole review: fall back to one review without inline comments.
     core.warning(`Inline review failed (${error.message}); posting all findings in the review body.`);
     const fallback = [body, ...inline.map((f) => formatFinding(f, true))].join("\n\n");
@@ -216,10 +219,13 @@ async function requestHumanReview(github, core, owner, repo, pr, files, reviews)
     core.info("No earlier reviewers of these files; not requesting anyone.");
     return;
   }
-  try {
-    await github.rest.pulls.requestReviewers({ owner, repo, pull_number: pr.number, reviewers });
-    core.info(`Requested review from ${reviewers.join(", ")}.`);
-  } catch (error) {
-    core.warning(`Could not request ${reviewers.join(", ")}: ${error.message}`);
+  // One request each, so someone who lost access does not block the other.
+  for (const reviewer of reviewers) {
+    try {
+      await github.rest.pulls.requestReviewers({ owner, repo, pull_number: pr.number, reviewers: [reviewer] });
+      core.info(`Requested review from ${reviewer}.`);
+    } catch (error) {
+      core.warning(`Could not request ${reviewer}: ${error.message}`);
+    }
   }
 }

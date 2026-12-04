@@ -19,6 +19,11 @@ DATA_TAGS = re.compile(
 )
 
 
+def user(item: dict) -> dict:
+    """The author; GitHub returns null for deleted accounts."""
+    return item.get("user") or {"login": "ghost", "type": "User"}
+
+
 def title(body: str) -> str:
     """The bold title post-review.js puts at the start of each finding."""
     match = re.search(r"\*\*(.+?)\*\*", body)
@@ -32,13 +37,11 @@ def previous_findings(
     then the people's comments on the PR conversation, where body findings get answered."""
     found = []
     for comment in comments:
-        if comment["user"]["type"] != "Bot" or not FINDING_MARKER.search(
-            comment["body"]
-        ):
+        if user(comment)["type"] != "Bot" or not FINDING_MARKER.search(comment["body"]):
             continue
         line = comment.get("line") or comment.get("original_line")
         replies = [
-            f"    - reply by {reply['user']['login']}: {reply['body'].strip()}"
+            f"    - reply by {user(reply)['login']}: {reply['body'].strip()}"
             for reply in comments
             if reply.get("in_reply_to_id") == comment["id"]
         ]
@@ -49,19 +52,17 @@ def previous_findings(
         )
     for review in reviews:
         body = review["body"] or ""
-        if review["user"]["type"] == "Bot" and REVIEW_MARKER in body:
+        if user(review)["type"] == "Bot" and REVIEW_MARKER in body:
             for chunk in body.split("\n\n"):
                 if chunk.startswith(FINDING_ICONS):
                     where = re.search(r" — `([^`]+)`", chunk.split("\n")[0])
                     found.append(f"- {where[1] + ': ' if where else ''}{title(chunk)}")
-    if not found:
-        return "(none)"
     found += [
-        f"- comment by {c['user']['login']}: {c['body'].strip()[:2000]}"
+        f"- comment by {user(c)['login']}: {c['body'].strip()[:2000]}"
         for c in conversation
-        if c["user"]["type"] != "Bot" and not c["body"].startswith("/code-review")
+        if user(c)["type"] != "Bot" and not c["body"].startswith("/code-review")
     ]
-    return "\n".join(dict.fromkeys(found))
+    return "\n".join(dict.fromkeys(found)) or "(none)"
 
 
 def linked_issues(issues: list[dict]) -> str:
