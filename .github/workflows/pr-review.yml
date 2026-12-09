@@ -12,4 +12,4 @@ permissions:
 jobs:
   code-review:
     uses: $/.github/workflows/code-review.yml
-    secrets: inherit # zizmor: ignore[secrets-inherit] the shared workflow uses OPENAI_API_KEY and REVIEW_APP_*
+    secrets: inherit # zizmor: ignore[secrets-inherit] the shared workflow uses CODE_REVIEW_OPENAI_API_KEY and REVIEW_APP_*

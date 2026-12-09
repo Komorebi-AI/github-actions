@@ -19,7 +19,7 @@ on:
         required: false
         type: string
         default: Spanish
-    # With `secrets: inherit` the org secrets OPENAI_API_KEY, REVIEW_APP_ID and
+    # With `secrets: inherit` the org secrets CODE_REVIEW_OPENAI_API_KEY, REVIEW_APP_ID and
     # REVIEW_APP_PRIVATE_KEY are used; these override them when passed.
     secrets:
       openai-api-key:
@@ -144,7 +144,7 @@ jobs:
         id: codex
         uses: openai/codex-action@306c6a196a99dcc6582530c396a19d2672d5e9ec # v1.14
         with:
-          openai-api-key: ${{ secrets.openai-api-key || secrets.OPENAI_API_KEY }}
+          openai-api-key: ${{ secrets.openai-api-key || secrets.CODE_REVIEW_OPENAI_API_KEY }}
           prompt-file: ${{ runner.temp }}/prompt.md
           output-schema-file: ${{ runner.temp }}/code-review/schema.json
           model: ${{ inputs.model }}

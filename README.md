@@ -32,7 +32,7 @@ It runs on non-draft PRs not opened by bots and not coming from forks (which get
 
 Inputs: `model` (default `gpt-6.1-terra`), `effort` (default `medium`), `language` of the review (default `Spanish`), `runs-on`.
 
-Secrets: callers pass `secrets: inherit`, and the workflow uses the organization secrets `OPENAI_API_KEY` and, to post the review as the Doraemon code review GitHub App instead of `github-actions[bot]`, `REVIEW_APP_ID` and `REVIEW_APP_PRIVATE_KEY`. A repository can override them by passing `openai-api-key`, `app-id` and `app-private-key` explicitly. The App needs `pull-requests: write`. Without the App, approving as `github-actions[bot]` needs the repository or organization setting "Allow GitHub Actions to create and approve pull requests".
+Secrets: callers pass `secrets: inherit`, and the workflow uses the organization secrets `CODE_REVIEW_OPENAI_API_KEY` (its own name, so a repository secret `OPENAI_API_KEY` used by the project itself does not replace it) and, to post the review as the Doraemon code review GitHub App instead of `github-actions[bot]`, `REVIEW_APP_ID` and `REVIEW_APP_PRIVATE_KEY`. A repository can override them by passing `openai-api-key`, `app-id` and `app-private-key` explicitly. The App needs `pull-requests: write`. Without the App, approving as `github-actions[bot]` needs the repository or organization setting "Allow GitHub Actions to create and approve pull requests".
 
 The OpenAI key is only available to the Codex job, which has read-only repository permissions; the review is posted by a separate job.
 
@@ -176,7 +176,7 @@ permissions:
 jobs:
   code-review:
     uses: Komorebi-AI/github-actions/.github/workflows/code-review.yml@main
-    secrets: inherit # zizmor: ignore[secrets-inherit] the shared workflow uses OPENAI_API_KEY and REVIEW_APP_*
+    secrets: inherit # zizmor: ignore[secrets-inherit] the shared workflow uses CODE_REVIEW_OPENAI_API_KEY and REVIEW_APP_*
 ```
 
 See other usage examples in the [Komorebi-AI/python-template](https://github.com/Komorebi-AI/python-template) repository:
