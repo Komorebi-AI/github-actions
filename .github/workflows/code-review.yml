@@ -156,7 +156,7 @@ jobs:
           EFFORT: ${{ inputs.effort }}
           PI_VERSION: 1.8.0
         run: |
-          npm install --silent --prefix "$RUNNER_TEMP/pi" "@earendil-works/pi-coding-agent@$PI_VERSION"
+          npm install --silent --prefix "$RUNNER_TEMP/pi" "@earendil-works/pi-coding-agent@$PI_VERSION" # zizmor: ignore[adhoc-packages] pinned with PI_VERSION
           export PI_CODING_AGENT_DIR=$RUNNER_TEMP/pi-home
           mkdir -p "$PI_CODING_AGENT_DIR"
           # Retry rate limits, waiting as long as the API asks: concurrent reviews share the org's limit.
