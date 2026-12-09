@@ -1,4 +1,4 @@
-// Posts the Codex review (JSON matching schema.json) as one PR review.
+// Posts the review (JSON matching schema.json) as one PR review.
 // Called from actions/github-script: require(path)({ github, context, core }).
 const crypto = require("crypto");
 const fs = require("fs");
@@ -107,11 +107,11 @@ module.exports = async ({ github, context, core }) => {
   try {
     result = JSON.parse(fs.readFileSync(process.env.RESULT_FILE, "utf8"));
   } catch (error) {
-    core.setFailed(`Could not parse the Codex output: ${error.message}`);
+    core.setFailed(`Could not parse the review output: ${error.message}`);
     return;
   }
 
-  // A newer push may have landed while Codex was reviewing; its own run will post.
+  // A newer push may have landed while pi was reviewing; its own run will post.
   const { data: pr } = await github.rest.pulls.get({ owner, repo, pull_number: prNumber });
   if (pr.head.sha !== headSha) {
     core.info(`PR head moved from ${headSha} to ${pr.head.sha}; not posting a stale review.`);
