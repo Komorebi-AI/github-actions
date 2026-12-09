@@ -6,8 +6,16 @@ import { readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { isAbsolute, relative, resolve } from "node:path";
 
 const GIT_SUBCOMMANDS = ["diff", "log", "show", "blame"];
-// Options that write files, read outside the repository or run external programs.
-const GIT_FORBIDDEN = /^(-o|--output|--no-index|--contents|--ext-diff|--textconv|--exec|--upload-pack)/;
+// Allowlist, since git accepts abbreviated options (--cont= for --contents, which reads any file).
+const GIT_OPTIONS =
+  /^(--|-p|--patch|--stat|--name-only|--name-status|--oneline|--no-merges|--first-parent|--reverse|--follow|-w|--ignore-all-space|-b|--word-diff|-M|-C|--merge-base|--cached|-s|--no-patch|-U\d+|--unified=\d+|-n\d*|-\d+|--max-count=\d+|--(format|pretty|since|until|after|before|author|grep|date|diff-filter)=[^\n]*|-L\d+,\d+:[^/][^\n]*)$/;
+const OUTPUT_LIMIT = 100000;
+
+// A path or revision argument must stay inside the repository: git diff switches to --no-index
+// on its own when given a path outside it.
+function insideRepo(arg: string): boolean {
+  return !arg.startsWith("/") && !arg.startsWith("~") && !arg.split(/[/:]/).includes("..");
+}
 
 export default function (pi: any) {
   const root = realpathSync(process.cwd());
@@ -31,22 +39,34 @@ export default function (pi: any) {
     label: "git",
     description:
       "Run a read-only git command in the repository: diff, log, show or blame, e.g. " +
-      '["diff", "BASE...HEAD"] or ["log", "--oneline", "BASE..HEAD"].',
+      '["diff", "BASE...HEAD"] or ["log", "--oneline", "BASE..HEAD"]. Long output is cut at ' +
+      `${OUTPUT_LIMIT} characters; call again with offset to read the rest.`,
     parameters: {
       type: "object",
-      properties: { args: { type: "array", items: { type: "string" }, description: "Subcommand and its arguments" } },
+      properties: {
+        args: { type: "array", items: { type: "string" }, description: "Subcommand and its arguments" },
+        offset: { type: "integer", description: "Character offset to start the output at (default 0)" },
+      },
       required: ["args"],
       additionalProperties: false,
     },
-    async execute(_toolCallId: string, params: { args: string[] }, signal: AbortSignal) {
+    async execute(_toolCallId: string, params: { args: string[]; offset?: number }, signal: AbortSignal) {
       const [sub, ...rest] = params.args;
-      if (!GIT_SUBCOMMANDS.includes(sub) || rest.some((a) => GIT_FORBIDDEN.test(a))) {
-        throw new Error(`Only ${GIT_SUBCOMMANDS.join(", ")} are allowed, without options that write or read outside the repository.`);
+      const bad = rest.find((a) => (a.startsWith("-") ? !GIT_OPTIONS.test(a) || a.includes("..") : !insideRepo(a)));
+      if (!GIT_SUBCOMMANDS.includes(sub) || bad !== undefined) {
+        throw new Error(
+          `Not allowed: ${bad ?? sub}. Only ${GIT_SUBCOMMANDS.join(", ")} with common read options and paths inside the repository.`,
+        );
       }
       const safe = sub === "blame" ? [] : ["--no-ext-diff", "--no-textconv"];
-      const result = await pi.exec("git", ["--no-pager", sub, ...safe, ...rest], { cwd: root, signal, timeout: 60000, maxBuffer: 4 * 1024 * 1024 });
-      const text = (result.stdout + (result.code ? `\n${result.stderr}` : "")).slice(0, 200000);
-      return { content: [{ type: "text", text: text || "(no output)" }], details: undefined };
+      const result = await pi.exec("git", ["--no-pager", sub, ...safe, ...rest], { cwd: root, signal, timeout: 60000 });
+      const full = result.stdout + (result.code ? `\n${result.stderr}` : "");
+      const start = params.offset ?? 0;
+      let text = full.slice(start, start + OUTPUT_LIMIT) || "(no output)";
+      if (start + OUTPUT_LIMIT < full.length) {
+        text += `\n[Output truncated: characters ${start}-${start + OUTPUT_LIMIT} of ${full.length}. Call git again with offset=${start + OUTPUT_LIMIT} for the rest.]`;
+      }
+      return { content: [{ type: "text", text }], details: undefined };
     },
   });
 
