@@ -3,6 +3,7 @@
 // guard that keeps the read tools inside the checkout, so a symlink in the PR cannot expose files
 // such as /proc/self/environ, which holds the API key.
 import { readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { isAbsolute, relative, resolve } from "node:path";
 
 const GIT_SUBCOMMANDS = ["diff", "log", "show", "blame"];
@@ -22,11 +23,15 @@ export default function (pi: any) {
 
   pi.on("tool_call", async (event: any) => {
     if (!["read", "grep", "find", "ls"].includes(event.toolName)) return;
-    let target: string;
+    // Normalise like pi's tools do (they drop a leading @ and expand ~), then check the real path;
+    // a path that does not exist yet must still be inside the repository.
+    let path = String(event.input.path ?? ".").replace(/^@/, "");
+    if (path === "~" || path.startsWith("~/")) path = homedir() + path.slice(1);
+    let target = resolve(root, path);
     try {
-      target = realpathSync(resolve(root, event.input.path ?? "."));
+      target = realpathSync(target);
     } catch {
-      return; // the path does not exist; the tool reports that itself
+      // keep the unresolved path
     }
     const rel = relative(root, target);
     if (rel.startsWith("..") || isAbsolute(rel)) {
@@ -60,7 +65,10 @@ export default function (pi: any) {
       }
       const safe = sub === "blame" ? [] : ["--no-ext-diff", "--no-textconv"];
       const result = await pi.exec("git", ["--no-pager", sub, ...safe, ...rest], { cwd: root, signal, timeout: 60000 });
-      const full = result.stdout + (result.code ? `\n${result.stderr}` : "");
+      let full = result.stdout + (result.code ? `\n${result.stderr}` : "");
+      if (result.killed || result.truncated) {
+        full += "\n[git was stopped (timeout or size limit): this output is incomplete. Narrow the command, e.g. one path at a time.]";
+      }
       const start = params.offset ?? 0;
       let text = full.slice(start, start + OUTPUT_LIMIT) || "(no output)";
       if (start + OUTPUT_LIMIT < full.length) {
