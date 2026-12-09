@@ -156,16 +156,16 @@ jobs:
           MODEL: ${{ inputs.model }}
           EFFORT: ${{ inputs.effort }}
           PI_VERSION: 1.8.0
+          # Holds code-review/pi/settings.json: concurrent reviews share the org's tokens-per-minute
+          # limit, so rate limits are retried with waits of 10 s and more.
+          PI_CODING_AGENT_DIR: ${{ runner.temp }}/code-review/pi
+          REVIEW_SCHEMA_FILE: ${{ runner.temp }}/code-review/schema.json
+          REVIEW_RESULT_FILE: ${{ runner.temp }}/result.json
         run: |
           # pi's grep and find use rg and fd; --offline stops it from downloading them.
           command -v rg >/dev/null && { command -v fd || command -v fdfind; } >/dev/null \
             || { sudo apt-get update -q && sudo apt-get install -y -q ripgrep fd-find; }
           npm install --silent --prefix "$RUNNER_TEMP/pi" "@earendil-works/pi-coding-agent@$PI_VERSION"
-          export PI_CODING_AGENT_DIR=$RUNNER_TEMP/pi-home
-          mkdir -p "$PI_CODING_AGENT_DIR"
-          # Concurrent reviews share the org's tokens-per-minute limit: retry with waits of 10 s and more.
-          echo '{"retry":{"maxRetries":6,"baseDelayMs":10000,"provider":{"maxRetries":8}}}' > "$PI_CODING_AGENT_DIR/settings.json"
-          export REVIEW_SCHEMA_FILE=$RUNNER_TEMP/code-review/schema.json REVIEW_RESULT_FILE=$RUNNER_TEMP/result.json
           "$RUNNER_TEMP/pi/node_modules/.bin/pi" -p --mode json --no-session --no-approve --no-extensions \
             --no-skills --no-prompt-templates --no-mcp --no-themes --no-context-files --offline \
             -e "$RUNNER_TEMP/code-review/submit-review.ts" --tools read,grep,find,ls,git,submit_review \
