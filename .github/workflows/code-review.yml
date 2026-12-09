@@ -72,7 +72,7 @@ jobs:
       issues: read
       pull-requests: read
     outputs:
-      result: ${{ steps.codex.outputs.final-message }}
+      result: ${{ steps.review.outputs.result }}
       pr-number: ${{ steps.pr.outputs.number }}
       head-sha: ${{ steps.pr.outputs.head_sha }}
       base-sha: ${{ steps.pr.outputs.base_sha }}
@@ -106,8 +106,8 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      # Prompt and schema at the revision of this workflow, kept outside the
-      # workspace Codex reviews.
+      # Prompt, schema and pi extension at the revision of this workflow, kept outside the
+      # workspace pi reviews.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: steps.pr.outputs.skip == 'false'
         with:
@@ -116,6 +116,12 @@ jobs:
           path: .komorebi-code-review
           sparse-checkout: code-review
           persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: steps.pr.outputs.skip == 'false'
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: .komorebi-code-review/code-review/package-lock.json
       - name: Build prompt
         if: steps.pr.outputs.skip == 'false'
         env:
@@ -139,17 +145,41 @@ jobs:
           fi
           python3 "$RUNNER_TEMP/code-review/build_prompt.py"
 
-      - name: Run Codex
+      # pi with only read tools and read-only git (no shell, no writes, no network, nothing outside
+      # the checkout; see submit-review.ts), without the reviewed repo's pi config or instructions
+      # (--no-approve, --no-extensions, --no-context-files). It ends by calling submit_review,
+      # whose arguments OpenAI constrains to schema.json.
+      - name: Review with pi
         if: steps.pr.outputs.skip == 'false'
-        id: codex
-        uses: openai/codex-action@306c6a196a99dcc6582530c396a19d2672d5e9ec # v1.14
-        with:
-          openai-api-key: ${{ secrets.openai-api-key || secrets.CODE_REVIEW_OPENAI_API_KEY }}
-          prompt-file: ${{ runner.temp }}/prompt.md
-          output-schema-file: ${{ runner.temp }}/code-review/schema.json
-          model: ${{ inputs.model }}
-          effort: ${{ inputs.effort }}
-          permission-profile: ":read-only"
+        id: review
+        env:
+          OPENAI_API_KEY: ${{ secrets.openai-api-key || secrets.CODE_REVIEW_OPENAI_API_KEY }}
+          MODEL: ${{ inputs.model }}
+          EFFORT: ${{ inputs.effort }}
+          # Holds code-review/pi/settings.json: concurrent reviews share the org's tokens-per-minute
+          # limit, so rate limits are retried with waits of 10 s and more.
+          PI_CODING_AGENT_DIR: ${{ runner.temp }}/code-review/pi
+          REVIEW_SCHEMA_FILE: ${{ runner.temp }}/code-review/schema.json
+          REVIEW_RESULT_FILE: ${{ runner.temp }}/result.json
+        run: |
+          # pi's grep and find use rg and fd; --offline stops it from downloading them.
+          command -v rg >/dev/null && { command -v fd || command -v fdfind; } >/dev/null \
+            || { sudo apt-get update -q && sudo apt-get install -y -q ripgrep fd-find; }
+          npm ci --silent --prefix "$RUNNER_TEMP/code-review"
+          "$RUNNER_TEMP/code-review/node_modules/.bin/pi" -p --mode json --no-session --no-approve --no-extensions \
+            --no-skills --no-prompt-templates --no-mcp --no-themes --no-context-files --offline \
+            -e "$RUNNER_TEMP/code-review/submit-review.ts" --tools read,grep,find,ls,git,submit_review \
+            --model "openai/$MODEL" --thinking "$EFFORT" \
+            --append-system-prompt "There is no shell: use the git tool for git commands. When the review is complete, call submit_review exactly once with the full result. Never give the result as plain text." \
+            "Review the pull request as instructed above." < "$RUNNER_TEMP/prompt.md" > "$RUNNER_TEMP/pi.jsonl"
+          if [ ! -s "$REVIEW_RESULT_FILE" ]; then
+            jq -r 'select(.type == "message_end" and .message.stopReason == "error") | .message.errorMessage' "$RUNNER_TEMP/pi.jsonl" >&2
+            echo "::error::pi ended without calling submit_review"
+            exit 1
+          fi
+          jq -r 'select(.type == "message_end" and .message.role == "assistant") | .message.usage.cost.total // 0' "$RUNNER_TEMP/pi.jsonl" \
+            | awk '{ s += $1 } END { printf "pi cost: $%.3f\n", s }'
+          { echo "result<<EOF_RESULT"; cat "$REVIEW_RESULT_FILE"; echo; echo "EOF_RESULT"; } >> "$GITHUB_OUTPUT"
 
   # A push makes the bot's approval of the previous commit stale: withdraw it right away, so it
   # does not count while the new review runs or if that review fails.
@@ -223,7 +253,7 @@ jobs:
           sparse-checkout: code-review
           persist-credentials: false
 
-      - name: Save Codex output
+      - name: Save review output
         env:
           RESULT: ${{ needs.review.outputs.result }}
         run: printf '%s' "$RESULT" > "$RUNNER_TEMP/result.json"

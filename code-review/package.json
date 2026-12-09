@@ -1,0 +1,7 @@
+{
+  "private": true,
+  "description": "pi coding agent for the code-review workflow; install with npm ci",
+  "dependencies": {
+    "@earendil-works/pi-coding-agent": "1.8.0"
+  }
+}
