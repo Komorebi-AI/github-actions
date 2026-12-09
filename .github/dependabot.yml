@@ -12,6 +12,10 @@ updates:
       interval: "weekly"
     cooldown:
       default-days: 7
+    # All action updates of a directory in one PR
+    groups:
+      github-actions:
+        patterns: ["*"]
 
   # pi, the agent of the code-review workflow (code-review/package-lock.json)
   - package-ecosystem: "npm"
