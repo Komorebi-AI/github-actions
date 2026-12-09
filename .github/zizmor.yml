@@ -4,3 +4,7 @@ rules:
       policies:
         "Komorebi-AI/*": ref-pin
         "*": hash-pin
+  # pi is installed with npm at the version pinned in PI_VERSION.
+  adhoc-packages:
+    ignore:
+      - code-review.yml

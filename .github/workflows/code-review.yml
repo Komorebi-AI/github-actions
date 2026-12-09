@@ -144,9 +144,10 @@ jobs:
         with:
           node-version: 24
 
-      # pi with only read tools (no shell, no writes, no network) and without the reviewed repo's
-      # own pi config (--no-approve, --no-extensions). It ends by calling submit_review, whose
-      # arguments OpenAI constrains to schema.json.
+      # pi with only read tools and read-only git (no shell, no writes, no network, nothing outside
+      # the checkout; see submit-review.ts), without the reviewed repo's pi config or instructions
+      # (--no-approve, --no-extensions, --no-context-files). It ends by calling submit_review,
+      # whose arguments OpenAI constrains to schema.json.
       - name: Review with pi
         if: steps.pr.outputs.skip == 'false'
         id: review
@@ -156,17 +157,20 @@ jobs:
           EFFORT: ${{ inputs.effort }}
           PI_VERSION: 1.8.0
         run: |
-          npm install --silent --prefix "$RUNNER_TEMP/pi" "@earendil-works/pi-coding-agent@$PI_VERSION" # zizmor: ignore[adhoc-packages] pinned with PI_VERSION
+          # pi's grep and find use rg and fd; --offline stops it from downloading them.
+          command -v rg >/dev/null && { command -v fd || command -v fdfind; } >/dev/null \
+            || { sudo apt-get update -q && sudo apt-get install -y -q ripgrep fd-find; }
+          npm install --silent --prefix "$RUNNER_TEMP/pi" "@earendil-works/pi-coding-agent@$PI_VERSION"
           export PI_CODING_AGENT_DIR=$RUNNER_TEMP/pi-home
           mkdir -p "$PI_CODING_AGENT_DIR"
-          # Retry rate limits, waiting as long as the API asks: concurrent reviews share the org's limit.
-          echo '{"retry":{"provider":{"maxRetries":8}}}' > "$PI_CODING_AGENT_DIR/settings.json"
+          # Concurrent reviews share the org's tokens-per-minute limit: retry with waits of 10 s and more.
+          echo '{"retry":{"maxRetries":6,"baseDelayMs":10000,"provider":{"maxRetries":8}}}' > "$PI_CODING_AGENT_DIR/settings.json"
           export REVIEW_SCHEMA_FILE=$RUNNER_TEMP/code-review/schema.json REVIEW_RESULT_FILE=$RUNNER_TEMP/result.json
           "$RUNNER_TEMP/pi/node_modules/.bin/pi" -p --mode json --no-session --no-approve --no-extensions \
-            --no-skills --no-prompt-templates --no-mcp --no-themes --offline \
-            -e "$RUNNER_TEMP/code-review/submit-review.ts" --tools read,grep,find,ls,submit_review \
+            --no-skills --no-prompt-templates --no-mcp --no-themes --no-context-files --offline \
+            -e "$RUNNER_TEMP/code-review/submit-review.ts" --tools read,grep,find,ls,git,submit_review \
             --model "openai/$MODEL" --thinking "$EFFORT" \
-            --append-system-prompt "When the review is complete, call submit_review exactly once with the full result. Never give the result as plain text." \
+            --append-system-prompt "There is no shell: use the git tool for git commands. When the review is complete, call submit_review exactly once with the full result. Never give the result as plain text." \
             "Review the pull request as instructed above." < "$RUNNER_TEMP/prompt.md" > "$RUNNER_TEMP/pi.jsonl"
           if [ ! -s "$REVIEW_RESULT_FILE" ]; then
             jq -r 'select(.type == "message_end" and .message.stopReason == "error") | .message.errorMessage' "$RUNNER_TEMP/pi.jsonl" >&2
