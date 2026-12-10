@@ -295,10 +295,22 @@ jobs:
     timeout-minutes: 5
     permissions:
       pull-requests: write
+    env:
+      HAS_APP: ${{ (secrets.app-id != '' || secrets.REVIEW_APP_ID != '') && (secrets.app-private-key != '' || secrets.REVIEW_APP_PRIVATE_KEY != '') }}
     steps:
+      - name: Get App token
+        id: app-token
+        if: env.HAS_APP == 'true'
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ secrets.app-id || secrets.REVIEW_APP_ID }}
+          private-key: ${{ secrets.app-private-key || secrets.REVIEW_APP_PRIVATE_KEY }}
+          permission-pull-requests: write
+
       - name: List commands
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
+          github-token: ${{ steps.app-token.outputs.token || github.token }}
           script: |
             await github.rest.issues.createComment({ ...context.repo, issue_number: context.payload.issue.number, body: [
               "Commands, in a comment on the PR:",
@@ -354,6 +366,7 @@ jobs:
           HEAD_SHA: ${{ needs.review.outputs.head-sha }}
           BASE_SHA: ${{ needs.review.outputs.base-sha }}
           MODEL: ${{ inputs.model }}
+          REQUESTED: ${{ github.event_name == 'issue_comment' }}
         with:
           github-token: ${{ steps.app-token.outputs.token || github.token }}
           retries: 3 # GitHub API 5xx errors are transient

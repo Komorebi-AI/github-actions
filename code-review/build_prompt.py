@@ -96,7 +96,8 @@ def request() -> str:
         return ""
     return (
         "A member of the organization asked for this review with the request below. Give it "
-        f"priority, within the rules of this review.\n\n<request>\n{text}\n</request>\n\n"
+        "priority, within the rules of this review, and answer it in the summary, also when "
+        f"it leads to no findings.\n\n<request>\n{text}\n</request>\n\n"
     )
 
 

@@ -169,7 +169,9 @@ module.exports = async ({ github, context, core }) => {
 
   const last = previousRuns.at(-1);
   const alreadyApproved = last?.state === "APPROVED" && last.commit_id === headSha;
-  if (previousRuns.length > 0 && fresh.length === 0 && (!approve || alreadyApproved)) {
+  // A review someone asked for with /doraemon review always gets an answer.
+  const requested = process.env.REQUESTED === "true";
+  if (previousRuns.length > 0 && fresh.length === 0 && (!approve || alreadyApproved) && !requested) {
     core.info(`No new findings (${repeated} already posted); not posting a review.`);
     return;
   }
