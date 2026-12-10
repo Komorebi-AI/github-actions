@@ -33,7 +33,7 @@ jobs:
   review:
     runs-on: ${{ inputs.runs-on }}
     timeout-minutes: 30
-    # Only PR events and "/code-review" comments from members share the
+    # Only PR events and "/doraemon review" comments from members share the
     # per-PR group; any other comment gets a unique group so it can't cancel a
     # running review.
     concurrency:
@@ -46,7 +46,7 @@ jobs:
               && github.event.issue.pull_request
               && github.event.comment.user.type != 'Bot'
               && contains(fromJSON('["MEMBER","OWNER","COLLABORATOR"]'), github.event.comment.author_association)
-              && startsWith(github.event.comment.body, '/code-review')
+              && startsWith(github.event.comment.body, '/doraemon review')
             )
           )
           && format('code-review-{0}-{1}', github.repository, github.event.pull_request.number || github.event.issue.number)
@@ -65,7 +65,7 @@ jobs:
         && github.event.issue.pull_request
         && github.event.comment.user.type != 'Bot'
         && contains(fromJSON('["MEMBER","OWNER","COLLABORATOR"]'), github.event.comment.author_association)
-        && startsWith(github.event.comment.body, '/code-review')
+        && startsWith(github.event.comment.body, '/doraemon review')
       )
     permissions:
       contents: read
@@ -96,7 +96,7 @@ jobs:
               pullRequest(number: $pr) { closingIssuesReferences(first: 10) { nodes { number title body } } } } }' \
             --jq '.data.repository.pullRequest.closingIssuesReferences.nodes' > "$RUNNER_TEMP/issues.json"
           jq -r '"number=\(.number)\nbase_sha=\(.base.sha)\nhead_sha=\(.head.sha)"' "$RUNNER_TEMP/pr.json" >> "$GITHUB_OUTPUT"
-          # Skip PRs from forks (they get no secrets on pull_request) and closed PRs, also on /code-review.
+          # Skip PRs from forks (they get no secrets on pull_request) and closed PRs, also on /doraemon review.
           jq -r --arg repo "$REPO" '"skip=\(.head.repo.full_name != $repo or .state != "open")"' "$RUNNER_TEMP/pr.json" >> "$GITHUB_OUTPUT"
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -129,6 +129,7 @@ jobs:
           LANGUAGE: ${{ inputs.language }}
           HEAD_SHA: ${{ steps.pr.outputs.head_sha }}
           GH_TOKEN: ${{ github.token }}
+          COMMENT_BODY: ${{ github.event.comment.body }}
         run: |
           mv .komorebi-code-review/code-review "$RUNNER_TEMP/code-review"
           rm -rf .komorebi-code-review
@@ -218,6 +219,85 @@ jobs:
               await github.rest.pulls.dismissReview({ ...context.repo, pull_number: pr.number, review_id: r.id, message: "New commits since this approval." });
               core.info(`Dismissed approval ${r.id} of ${r.commit_id}.`);
             }
+
+  # "/doraemon feedback [text]" from a member: a comment on the pinned issue labelled
+  # doraemon-feedback in Komorebi-AI/docs (private: the reports name private repos), linking the
+  # PR and the bot's latest review on it.
+  feedback:
+    if: >-
+      github.event_name == 'issue_comment'
+      && github.event.issue.pull_request
+      && github.event.comment.user.type != 'Bot'
+      && contains(fromJSON('["MEMBER","OWNER","COLLABORATOR"]'), github.event.comment.author_association)
+      && startsWith(github.event.comment.body, '/doraemon feedback')
+    runs-on: ${{ inputs.runs-on }}
+    timeout-minutes: 5
+    permissions:
+      pull-requests: write
+    steps:
+      - name: Get App token for docs
+        id: docs-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ secrets.app-id || secrets.REVIEW_APP_ID }}
+          private-key: ${{ secrets.app-private-key || secrets.REVIEW_APP_PRIVATE_KEY }}
+          owner: Komorebi-AI
+          repositories: docs
+          permission-issues: write
+
+      - name: Report feedback
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          DOCS_TOKEN: ${{ steps.docs-token.outputs.token }}
+        with:
+          script: |
+            const docs = { owner: "Komorebi-AI", repo: "docs" };
+            const docsApi = getOctokit(process.env.DOCS_TOKEN);
+            const number = context.payload.issue.number;
+            const { data: pr } = await github.rest.pulls.get({ ...context.repo, pull_number: number });
+            const reviews = await github.paginate(github.rest.pulls.listReviews, { ...context.repo, pull_number: number, per_page: 100 });
+            const last = reviews.filter((r) => r.user?.type === "Bot" && (r.body || "").includes("<!-- komorebi-code-review -->")).pop();
+            const { data: issues } = await docsApi.rest.issues.listForRepo({ ...docs, labels: "doraemon-feedback", state: "open", per_page: 1 });
+            if (!issues.length) throw new Error("No open issue labelled doraemon-feedback in Komorebi-AI/docs.");
+            const comment = context.payload.comment;
+            const text = comment.body.replace(/^\/doraemon feedback/, "").trim();
+            const body = [
+              `**${context.repo.owner}/${context.repo.repo}#${number}**: ${pr.title}`,
+              "",
+              `- PR: ${pr.html_url}`,
+              `- Latest review: ${last ? `${last.html_url} (commit ${last.commit_id.slice(0, 7)})` : "none"}`,
+              `- Reported by \`${comment.user.login}\` in ${comment.html_url}`,
+              ...(text ? ["", text] : []),
+            ].join("\n");
+            const { data: posted } = await docsApi.rest.issues.createComment({ ...docs, issue_number: issues[0].number, body });
+            core.info(`Feedback posted: ${posted.html_url}`);
+            await github.rest.reactions.createForIssueComment({ ...context.repo, comment_id: comment.id, content: "+1" });
+
+  # "/doraemon" alone or with an unknown command: reply with the list of commands.
+  help:
+    if: >-
+      github.event_name == 'issue_comment'
+      && github.event.issue.pull_request
+      && github.event.comment.user.type != 'Bot'
+      && contains(fromJSON('["MEMBER","OWNER","COLLABORATOR"]'), github.event.comment.author_association)
+      && startsWith(github.event.comment.body, '/doraemon')
+      && !startsWith(github.event.comment.body, '/doraemon review')
+      && !startsWith(github.event.comment.body, '/doraemon feedback')
+    runs-on: ${{ inputs.runs-on }}
+    timeout-minutes: 5
+    permissions:
+      pull-requests: write
+    steps:
+      - name: List commands
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            await github.rest.issues.createComment({ ...context.repo, issue_number: context.payload.issue.number, body: [
+              "Commands, in a comment on the PR:",
+              "",
+              "- `/doraemon review [text]`: review the PR again; the optional text is passed to the reviewer as a request.",
+              "- `/doraemon feedback [text]`: report a review that got things wrong; it is recorded, with a link to this PR, in the feedback issue of Komorebi-AI/docs.",
+            ].join("\n") });
 
   post:
     needs: review
