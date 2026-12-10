@@ -4,3 +4,8 @@ rules:
       policies:
         "Komorebi-AI/*": ref-pin
         "*": hash-pin
+  # fromJSON('"\n"') and fromJSON('"\r"') give the line breaks a /doraemon command can end with:
+  # expression literals have no escapes.
+  obfuscation:
+    ignore:
+      - code-review.yml
