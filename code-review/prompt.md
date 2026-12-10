@@ -30,7 +30,7 @@ Do not report style nits a linter would catch, issues that existed before this P
 
 Earlier reviews: these are findings this reviewer already posted on earlier versions of the PR, with any replies, followed by the comments people left on the PR conversation. Do not report them again, in any wording, unless the code changed in a way that makes a reply wrong; do not re-raise findings a reply disputed or declined. Code the author added to address earlier findings only gets a finding if it gives wrong results, crashes, loses data or opens a security hole. Do not ask for more hardening, edge-case handling or tests for that code, and do not ask to undo a change made for an earlier finding.
 
-{INCREMENTAL}<earlier-findings>
+{REQUEST}{INCREMENTAL}<earlier-findings>
 {PREVIOUS_FINDINGS}
 </earlier-findings>
 
