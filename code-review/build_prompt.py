@@ -13,6 +13,10 @@ from pathlib import Path
 REVIEW_MARKER = "<!-- komorebi-code-review -->"
 FINDING_MARKER = re.compile(r"<!-- code-review-fp:[0-9a-f]+ -->")
 FINDING_ICONS = ("🔴", "🟠", "🟡")
+# Comment commands; GitHub expressions match them ignoring case, so these do too.
+COMMAND = re.compile(r"/doraemon\b", re.I)
+FEEDBACK = re.compile(r"/doraemon feedback(?:\s|$)", re.I)
+REVIEW = re.compile(r"/doraemon review(?:\s|$)(.*)", re.I | re.S)
 # Tags that delimit PR text in prompt.md; removed from that text so it cannot close them.
 DATA_TAGS = re.compile(
     r"</?(pr-title|pr-description|closed-issues|earlier-findings|request)>", re.I
@@ -61,10 +65,7 @@ def previous_findings(
         f"- comment by {user(c)['login']}: {c['body'].strip()[:2000]}"
         for c in conversation
         if user(c)["type"] != "Bot"
-        and not (
-            c["body"].startswith("/doraemon")
-            and not c["body"].startswith("/doraemon feedback")
-        )
+        and not (COMMAND.match(c["body"]) and not FEEDBACK.match(c["body"]))
     ]
     return "\n".join(dict.fromkeys(found)) or "(none)"
 
@@ -89,9 +90,9 @@ def incremental() -> str:
 
 def request() -> str:
     """The text after "/doraemon review" in the comment that asked for this review."""
-    body = os.environ.get("COMMENT_BODY", "")
-    text = DATA_TAGS.sub("", body.removeprefix("/doraemon review")).strip()
-    if not body.startswith("/doraemon review") or not text:
+    match = REVIEW.match(os.environ.get("COMMENT_BODY", ""))
+    text = DATA_TAGS.sub("", match[1]).strip() if match else ""
+    if not text:
         return ""
     return (
         "A member of the organization asked for this review with the request below. Give it "

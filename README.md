@@ -32,8 +32,8 @@ It runs on non-draft PRs not opened by bots and not coming from forks (which get
 
 Commands, in a comment on the PR conversation by an organization member:
 
-- `/doraemon review [text]`: reviews the PR again; the optional text goes to the reviewer as a request for that run.
-- `/doraemon feedback [text]`: reports a review that got things wrong as a comment on the pinned issue labelled `doraemon-feedback` in Komorebi-AI/docs (private, since the reports link private repositories), with the PR, the bot's latest review on it and the text. Needs the review App to have the Issues read and write permission.
+- `/doraemon review [text]`: reviews the PR again; the optional text, on the same line as the command, goes to the reviewer as a request for that run.
+- `/doraemon feedback [text]`: reports a review that got things wrong as a comment on Komorebi-AI/docs#64 (private, since the reports link private repositories), with the PR, the bot's latest review on it and the text. Needs the review App to have the Issues read and write permission.
 - `/doraemon` alone or with another word: replies with this list.
 
 Inputs: `model` (default `gpt-6.1-terra`), `effort` (default `medium`), `language` of the review (default `Spanish`), `runs-on`.
