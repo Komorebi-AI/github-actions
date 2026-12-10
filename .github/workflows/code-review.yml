@@ -46,7 +46,7 @@ jobs:
               && github.event.issue.pull_request
               && github.event.comment.user.type != 'Bot'
               && contains(fromJSON('["MEMBER","OWNER","COLLABORATOR"]'), github.event.comment.author_association)
-              && startsWith(format('{0} ', github.event.comment.body), '/doraemon review ')
+              && (startsWith(format('{0} ', github.event.comment.body), '/doraemon review ') || startsWith(github.event.comment.body, format('/doraemon review{0}', fromJSON('"\n"'))) || startsWith(github.event.comment.body, format('/doraemon review{0}', fromJSON('"\r"'))))
             )
           )
           && format('code-review-{0}-{1}', github.repository, github.event.pull_request.number || github.event.issue.number)
@@ -65,7 +65,7 @@ jobs:
         && github.event.issue.pull_request
         && github.event.comment.user.type != 'Bot'
         && contains(fromJSON('["MEMBER","OWNER","COLLABORATOR"]'), github.event.comment.author_association)
-        && startsWith(format('{0} ', github.event.comment.body), '/doraemon review ')
+        && (startsWith(format('{0} ', github.event.comment.body), '/doraemon review ') || startsWith(github.event.comment.body, format('/doraemon review{0}', fromJSON('"\n"'))) || startsWith(github.event.comment.body, format('/doraemon review{0}', fromJSON('"\r"'))))
       )
     permissions:
       contents: read
@@ -228,7 +228,7 @@ jobs:
       && github.event.issue.pull_request
       && github.event.comment.user.type != 'Bot'
       && contains(fromJSON('["MEMBER","OWNER","COLLABORATOR"]'), github.event.comment.author_association)
-      && startsWith(format('{0} ', github.event.comment.body), '/doraemon feedback ')
+      && (startsWith(format('{0} ', github.event.comment.body), '/doraemon feedback ') || startsWith(github.event.comment.body, format('/doraemon feedback{0}', fromJSON('"\n"'))) || startsWith(github.event.comment.body, format('/doraemon feedback{0}', fromJSON('"\r"'))))
     runs-on: ${{ inputs.runs-on }}
     timeout-minutes: 5
     permissions:
@@ -289,8 +289,8 @@ jobs:
       && github.event.comment.user.type != 'Bot'
       && contains(fromJSON('["MEMBER","OWNER","COLLABORATOR"]'), github.event.comment.author_association)
       && startsWith(github.event.comment.body, '/doraemon')
-      && !startsWith(format('{0} ', github.event.comment.body), '/doraemon review ')
-      && !startsWith(format('{0} ', github.event.comment.body), '/doraemon feedback ')
+      && !(startsWith(format('{0} ', github.event.comment.body), '/doraemon review ') || startsWith(github.event.comment.body, format('/doraemon review{0}', fromJSON('"\n"'))) || startsWith(github.event.comment.body, format('/doraemon review{0}', fromJSON('"\r"'))))
+      && !(startsWith(format('{0} ', github.event.comment.body), '/doraemon feedback ') || startsWith(github.event.comment.body, format('/doraemon feedback{0}', fromJSON('"\n"'))) || startsWith(github.event.comment.body, format('/doraemon feedback{0}', fromJSON('"\r"'))))
     runs-on: ${{ inputs.runs-on }}
     timeout-minutes: 5
     permissions:
@@ -315,7 +315,7 @@ jobs:
             await github.rest.issues.createComment({ ...context.repo, issue_number: context.payload.issue.number, body: [
               "Commands, in a comment on the PR:",
               "",
-              "- `/doraemon review [text]`: review the PR again; the optional text, on the same line, is passed to the reviewer as a request.",
+              "- `/doraemon review [text]`: review the PR again; the optional text is passed to the reviewer as a request.",
               "- `/doraemon feedback [text]`: report a review that got things wrong; it is recorded, with a link to this PR, in Komorebi-AI/docs#64.",
             ].join("\n") });
 
