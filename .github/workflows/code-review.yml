@@ -53,19 +53,23 @@ jobs:
           || format('noop-{0}', github.run_id)
         }}
       cancel-in-progress: true
+    # Callers synced into a repo outside the org (holcim-opt-main's upstream) have no key there.
     if: >-
-      (
-        github.event_name == 'pull_request'
-        && !github.event.pull_request.draft
-        && github.event.pull_request.user.type != 'Bot'
-        && github.event.pull_request.head.repo.full_name == github.repository
-      )
-      || (
-        github.event_name == 'issue_comment'
-        && github.event.issue.pull_request
-        && github.event.comment.user.type != 'Bot'
-        && contains(fromJSON('["MEMBER","OWNER","COLLABORATOR"]'), github.event.comment.author_association)
-        && (startsWith(format('{0} ', github.event.comment.body), '/doraemon review ') || startsWith(github.event.comment.body, format('/doraemon review{0}', fromJSON('"\n"'))) || startsWith(github.event.comment.body, format('/doraemon review{0}', fromJSON('"\r"'))))
+      github.repository_owner == 'Komorebi-AI'
+      && (
+        (
+          github.event_name == 'pull_request'
+          && !github.event.pull_request.draft
+          && github.event.pull_request.user.type != 'Bot'
+          && github.event.pull_request.head.repo.full_name == github.repository
+        )
+        || (
+          github.event_name == 'issue_comment'
+          && github.event.issue.pull_request
+          && github.event.comment.user.type != 'Bot'
+          && contains(fromJSON('["MEMBER","OWNER","COLLABORATOR"]'), github.event.comment.author_association)
+          && (startsWith(format('{0} ', github.event.comment.body), '/doraemon review ') || startsWith(github.event.comment.body, format('/doraemon review{0}', fromJSON('"\n"'))) || startsWith(github.event.comment.body, format('/doraemon review{0}', fromJSON('"\r"'))))
+        )
       )
     permissions:
       contents: read
@@ -186,7 +190,8 @@ jobs:
   # does not count while the new review runs or if that review fails.
   withdraw:
     if: >-
-      github.event_name == 'pull_request'
+      github.repository_owner == 'Komorebi-AI'
+      && github.event_name == 'pull_request'
       && github.event.action == 'synchronize'
       && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ${{ inputs.runs-on }}
@@ -224,7 +229,8 @@ jobs:
   # reports name private repos), linking the PR and the bot's latest review on it.
   feedback:
     if: >-
-      github.event_name == 'issue_comment'
+      github.repository_owner == 'Komorebi-AI'
+      && github.event_name == 'issue_comment'
       && github.event.issue.pull_request
       && github.event.comment.user.type != 'Bot'
       && contains(fromJSON('["MEMBER","OWNER","COLLABORATOR"]'), github.event.comment.author_association)
@@ -284,7 +290,8 @@ jobs:
   # "/doraemon" alone or with an unknown command: reply with the list of commands.
   help:
     if: >-
-      github.event_name == 'issue_comment'
+      github.repository_owner == 'Komorebi-AI'
+      && github.event_name == 'issue_comment'
       && github.event.issue.pull_request
       && github.event.comment.user.type != 'Bot'
       && contains(fromJSON('["MEMBER","OWNER","COLLABORATOR"]'), github.event.comment.author_association)
