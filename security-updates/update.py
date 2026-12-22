@@ -568,10 +568,12 @@ def build_pr_body(
             print(f"  ⏭️  {pkg.name} ({label}) already at {after} (needs {needs}) — skipping")
             continue
 
-        # Fixed if: version meets the known fix, OR fix is unknown but we upgraded to latest
-        is_fixed = after != "unknown" and (
-            (pkg.fixed is not None and parse_version(after) >= parse_version(pkg.fixed))
-            or (pkg.fixed is None and was_upgraded)
+        # Fixed only if the version meets the known fix. With no fix available a
+        # bump to latest stays vulnerable, so it goes under "Not upgraded".
+        is_fixed = (
+            after != "unknown"
+            and pkg.fixed is not None
+            and parse_version(after) >= parse_version(pkg.fixed)
         )
 
         if is_fixed:
