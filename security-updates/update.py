@@ -115,6 +115,7 @@ class VulnerablePackage:
     name: str
     fixed: str | None  # highest fix version needed, None if no fix available
     advisories: list[Advisory] = field(default_factory=list)
+    has_unfixed: bool = False  # some advisory has no fix, so no upgrade clears it
 
 
 @dataclass
@@ -179,6 +180,8 @@ def fetch_alerts(repo: str) -> list[VulnerablePackage]:
             ):
                 grouped[key].fixed = fixed
         grouped[key].advisories.append(advisory)
+        if not fixed:
+            grouped[key].has_unfixed = True
 
     return list(grouped.values())
 
@@ -559,6 +562,7 @@ def build_pr_body(
         # entirely (they don't belong in "Not upgraded" — they're not stuck).
         already_satisfied = (
             pkg.fixed is not None
+            and not pkg.has_unfixed
             and after != "unknown"
             and not was_upgraded
             and not r.collateral
@@ -568,27 +572,29 @@ def build_pr_body(
             print(f"  ⏭️  {pkg.name} ({label}) already at {after} (needs {needs}) — skipping")
             continue
 
-        # Fixed only if the version meets the known fix. With no fix available a
-        # bump to latest stays vulnerable, so it goes under "Not upgraded".
+        # Fixed only if the version meets the known fix and every advisory has one.
+        # With no fix available a bump to latest stays vulnerable, so it goes
+        # under "Not upgraded".
         is_fixed = (
             after != "unknown"
             and pkg.fixed is not None
+            and not pkg.has_unfixed
             and parse_version(after) >= parse_version(pkg.fixed)
         )
 
         if is_fixed:
             row = f"| {pkg.name} | {before} → {after} | {needs} | {advisories} |"
             (upgraded_direct if is_direct else upgraded_transitive).append(row)
-            if r.collateral:
-                (collateral_direct if is_direct else collateral_transitive).append(
-                    _render_collateral(pkg.name, r.collateral)
-                )
             print(f"  ✅ {pkg.name} ({label}) {before} → {after}")
         else:
             version = f"{before} → {after}" if was_upgraded else before
             row = f"| {pkg.name} | {version} | {needs} | {advisories} |"
             (not_upgraded_direct if is_direct else not_upgraded_transitive).append(row)
             print(f"  ⚠️  {pkg.name} ({label}) stuck at {after} — needs {needs}")
+        if r.collateral:
+            (collateral_direct if is_direct else collateral_transitive).append(
+                _render_collateral(pkg.name, r.collateral)
+            )
 
     sections: list[str] = []
 
