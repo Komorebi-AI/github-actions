@@ -17,12 +17,10 @@ import json
 import os
 import re
 import subprocess
-import sys
 import tomllib
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
-
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -277,7 +275,7 @@ def read_exception_cutoff(pkg_name: str, lockfile: Path) -> str | None:
         uploads += [datetime.fromisoformat(f["upload-time"]) for f in files if "upload-time" in f]
     if not uploads:
         return None
-    cutoff = max(uploads).astimezone(timezone.utc) + timedelta(seconds=1)
+    cutoff = max(uploads).astimezone(UTC) + timedelta(seconds=1)
     return cutoff.strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
@@ -381,7 +379,7 @@ def upgrade_packages(
     excepted: list[str] = []
     target_names = {normalize_name(p.name) for p in packages}
 
-    now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    now = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
     for pkg in packages:
         before = read_version(pkg.name, lockfile)
@@ -410,8 +408,8 @@ def upgrade_packages(
         # uv can silently produce a broken resolution (e.g. removing the
         # package entirely) when the target version's dependencies conflict
         # with other locked packages.
-        def reached_fix(after: str) -> bool:
-            return after != "unknown" and parse_version(after) >= parse_version(pkg.fixed)
+        def reached_fix(after: str, fixed: str = pkg.fixed) -> bool:
+            return after != "unknown" and parse_version(after) >= parse_version(fixed)
 
         if pkg.fixed and (result.returncode != 0 or not reached_fix(after)):
             lockfile.write_bytes(snapshot)
@@ -509,8 +507,10 @@ def _render_collateral(pkg_name: str, collateral: list[tuple[str, str | None, st
     lines = [
         "",
         "<details>",
-        f"<summary><code>{pkg_name}</code> also changed {n} other "
-        f"{'package' if n == 1 else 'packages'}</summary>",
+        (
+            f"<summary><code>{pkg_name}</code> also changed {n} other "
+            f"{'package' if n == 1 else 'packages'}</summary>"
+        ),
         "",
         "| Package | Change |",
         "|---|---|",
