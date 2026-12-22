@@ -14,12 +14,12 @@ REVIEW_MARKER = "<!-- komorebi-code-review -->"
 FINDING_MARKER = re.compile(r"<!-- code-review-fp:[0-9a-f]+ -->")
 FINDING_ICONS = ("🔴", "🟠", "🟡")
 # Comment commands; GitHub expressions match them ignoring case, so these do too.
-COMMAND = re.compile(r"/doraemon\b", re.I)
-FEEDBACK = re.compile(r"/doraemon feedback(?:\s|$)", re.I)
-REVIEW = re.compile(r"/doraemon review(?:\s|$)(.*)", re.I | re.S)
+COMMAND = re.compile(r"/doraemon\b", re.IGNORECASE)
+FEEDBACK = re.compile(r"/doraemon feedback(?:\s|$)", re.IGNORECASE)
+REVIEW = re.compile(r"/doraemon review(?:\s|$)(.*)", re.IGNORECASE | re.DOTALL)
 # Tags that delimit PR text in prompt.md; removed from that text so it cannot close them.
 DATA_TAGS = re.compile(
-    r"</?(pr-title|pr-description|closed-issues|earlier-findings|request)>", re.I
+    r"</?(pr-title|pr-description|closed-issues|earlier-findings|request)>", re.IGNORECASE
 )
 
 
@@ -79,7 +79,7 @@ def incremental() -> str:
     last = os.environ.get("LAST_RANGE")
     if not last:
         return ""
-    base, head = last.split("...")
+    _base, head = last.split("...")
     return (
         f"The previous review was of commit {head}, when the PR's change was "
         f"`git diff {last}`. Report new findings only on code that is new or changed "
