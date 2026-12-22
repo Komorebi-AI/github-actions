@@ -552,6 +552,8 @@ def build_pr_body(
         label = "direct" if is_direct else "transitive"
 
         needs = pkg.fixed or "unknown"
+        if pkg.fixed and pkg.has_unfixed:
+            needs += " + unknown"
         was_upgraded = after != "unknown" and before != after
 
         # Drop phantom rows: the package is already at (or above) the fix
